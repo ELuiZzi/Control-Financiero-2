@@ -11,9 +11,10 @@ interface FixedExpensesManagerProps {
   onProcess: (id: string) => void;
   onPayNow: (id: string) => void;  // adelantar el pago de un gasto fijo de este mes
   onUnpay: (id: string) => void;   // desmarcar un pago adelantado
+  isChargedThisMonth: (expense: FixedExpense) => boolean; // hay un cargo de este mes en el historial
 }
 
-export const FixedExpensesManager: React.FC<FixedExpensesManagerProps> = ({ expenses, onAdd, onEdit, onDelete, onProcess, onPayNow, onUnpay }) => {
+export const FixedExpensesManager: React.FC<FixedExpensesManagerProps> = ({ expenses, onAdd, onEdit, onDelete, onProcess, onPayNow, onUnpay, isChargedThisMonth }) => {
   const [name, setName] = useState('');
   const [val, setVal] = useState('');
   const [day, setDay] = useState('1');
@@ -119,6 +120,10 @@ export const FixedExpensesManager: React.FC<FixedExpensesManagerProps> = ({ expe
                     } else if (paidEarly) {
                         alertClass = "text-emerald-700 bg-emerald-50 font-bold";
                         statusText = "Pagado por adelantado";
+                    } else if (ex.lastPaidMonthYear === currentMY && !isChargedThisMonth(ex)) {
+                        // Se programó con un día que ya había pasado: el primer cobro es el mes siguiente
+                        alertClass = "text-sky-700 bg-sky-50 font-bold";
+                        statusText = "Desde el próximo mes";
                     } else if (ex.lastPaidMonthYear === currentMY) {
                         alertClass = "text-gray-500 bg-gray-100";
                         statusText = "Pagado este mes";
