@@ -89,6 +89,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                     onEdit={store.editFixedExpense} 
                     onDelete={store.deleteFixedExpense}
                     onProcess={store.processFloatingExpense}
+                    onPayNow={store.payFixedExpenseNow}
+                    onUnpay={store.unpayFixedExpense}
                 />
              </div>
           )}

@@ -1,10 +1,11 @@
 import React, { useMemo } from 'react';
 import { AppState } from '../types';
 import { Account, getPendingCharges, PendingCharge, roundMoney } from '../finance';
-import { IconPiggyBank, IconTrendingUp, IconUser } from './Icons';
+import { IconCheck, IconPiggyBank, IconTrendingUp, IconUser } from './Icons';
 
 interface PredictiveDashboardProps {
   state: AppState;
+  onPay?: (expenseId: string) => void; // marcar un pago programado como pagado hoy
 }
 
 type IconComponent = (props: { className?: string }) => React.ReactElement;
@@ -24,8 +25,15 @@ const dueLabel = (charge: PendingCharge) =>
     ? charge.dueDate.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })
     : 'Flotante';
 
+const confirmPay = (c: PendingCharge, division: string) =>
+  window.confirm(
+    c.dueDate
+      ? `¿Marcar "${c.expense.name}" (${money(c.expense.value)}) como pagado hoy?\n\nSe descuenta ya del saldo de ${division} y no se volverá a cobrar el ${dueLabel(c)}.`
+      : `¿Marcar "${c.expense.name}" (${money(c.expense.value)}) como pagado?\n\nSe descuenta del saldo de ${division}.`
+  );
+
 // Neto de cada división: su saldo menos los pagos programados que aún no se descuentan
-export const PredictiveDashboard: React.FC<PredictiveDashboardProps> = ({ state }) => {
+export const PredictiveDashboard: React.FC<PredictiveDashboardProps> = ({ state, onPay }) => {
   const now = new Date();
   const dayKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
 
@@ -94,7 +102,20 @@ export const PredictiveDashboard: React.FC<PredictiveDashboardProps> = ({ state 
               <ul className="relative z-10 mt-3 space-y-2 bg-black/20 rounded-xl p-3">
                 {charges.map(c => (
                   <li key={c.expense.id} className="flex items-center justify-between gap-3 text-xs">
-                    <span className="font-medium truncate">{c.expense.name}</span>
+                    <span className="flex items-center gap-2 min-w-0">
+                      {onPay && (
+                        <button
+                          type="button"
+                          onClick={() => confirmPay(c, title) && onPay(c.expense.id)}
+                          className="group/check shrink-0 w-6 h-6 rounded-full border-2 border-white/70 flex items-center justify-center hover:bg-white/20 active:scale-90 transition"
+                          aria-label={`Marcar ${c.expense.name} como pagado`}
+                          title="Marcar como pagado"
+                        >
+                          <IconCheck className="w-3.5 h-3.5 text-white opacity-0 group-hover/check:opacity-100" />
+                        </button>
+                      )}
+                      <span className="font-medium truncate">{c.expense.name}</span>
+                    </span>
                     <span className="flex items-center gap-3 shrink-0">
                       <span className={c.dueDate ? 'opacity-80' : 'font-bold'}>{dueLabel(c)}</span>
                       <span className="font-mono font-semibold">−{money(c.expense.value)}</span>
