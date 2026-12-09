@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { AppState, Balances, TransactionType, TargetType, FixedExpense, SplitConfig } from './types';
 import { INITIAL_STATE } from './constants';
-import { addBalances, effectiveDueDay, fixedChargeId, getDelta, getDueCharges, isPaidEarly, monthKey, previousMonthKey, roundMoney } from './finance';
+import { addBalances, effectiveDueDay, fixedChargeId, getDelta, getDueCharges, initialLastPaid, isPaidEarly, monthKey, previousMonthKey, roundMoney } from './finance';
 import { applyOps, emptyLedger, Ledger, LedgerOp, LedgerTransaction, ledgerFromState, stateFromLedger } from './ledger';
 import { Repo, SyncStatus } from './repo';
 import { generateId } from './utils';
@@ -85,8 +85,8 @@ export const useStore = create<StoreState>((set, get) => {
 
     addFixedExpense: (name, value, day, target, tags, isFloating = false) => {
       if (!(value > 0)) return;
-      // El primer mes cobrable es el actual: se marca el anterior como pagado.
-      const lastPaidMonthYear = isFloating ? '' : previousMonthKey(new Date());
+      // Si su día de este mes ya pasó, el primer cobro es el mes siguiente
+      const lastPaidMonthYear = isFloating ? '' : initialLastPaid(day, new Date());
       const expense: FixedExpense = { id: generateId(), name, value, day, target, tags, lastPaidMonthYear, isFloating };
       commit([{ kind: 'putFixed', expense }]);
     },
@@ -95,14 +95,17 @@ export const useStore = create<StoreState>((set, get) => {
       if (!(value > 0)) return;
       const ex = get().fixedExpenses.find(e => e.id === id);
       if (!ex) return;
-      commit([{
-        kind: 'putFixed',
-        expense: {
-          ...ex, name, value, day, target, tags, isFloating,
-          // Un flotante convertido en fijo empieza a cobrarse este mes, sin meses atrasados.
-          lastPaidMonthYear: ex.isFloating && !isFloating ? previousMonthKey(new Date()) : ex.lastPaidMonthYear
-        }
-      }]);
+      const now = new Date();
+      const currentMY = monthKey(now.getFullYear(), now.getMonth());
+      let lastPaidMonthYear = ex.lastPaidMonthYear;
+      if (ex.isFloating && !isFloating) {
+        // Un flotante convertido en fijo se programa como uno nuevo, sin meses atrasados
+        lastPaidMonthYear = initialLastPaid(day, now);
+      } else if (!isFloating && day !== ex.day && ex.lastPaidMonthYear !== currentMY && initialLastPaid(day, now) === currentMY) {
+        // Cambiar el día a uno que ya pasó (sin haberse cobrado este mes) lo pasa al mes siguiente
+        lastPaidMonthYear = currentMY;
+      }
+      commit([{ kind: 'putFixed', expense: { ...ex, name, value, day, target, tags, isFloating, lastPaidMonthYear } }]);
     },
 
     deleteFixedExpense: (id) => commit([{ kind: 'deleteFixed', id }]),

@@ -4,6 +4,8 @@ import { useStore } from '../store';
 import { INITIAL_STATE } from '../constants';
 import { TagAnalyzer } from './TagAnalyzer';
 import { FixedExpensesManager } from './FixedExpensesManager';
+import { fixedChargeId } from '../finance';
+import { FixedExpense } from '../types';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -27,6 +29,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   }, [isOpen, store.splitConfig]);
 
   if (!isOpen) return null;
+
+  // ¿El gasto ya se cobró este mes? (cargo con su id fijo, o por descripción en datos antiguos)
+  const isChargedThisMonth = (ex: FixedExpense) => {
+    const now = new Date();
+    const id = fixedChargeId(ex.id, now.getFullYear(), now.getMonth());
+    return store.history.some(t => {
+      if (t.id === id) return true;
+      const d = new Date(t.date);
+      return t.description?.startsWith(`[FIJO] ${ex.name}`) && d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+    });
+  };
 
   const handleChange = (type: 'producto' | 'servicio', field: keyof SplitConfig['producto'], value: string) => {
     const num = parseInt(value, 10);
@@ -91,6 +104,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                     onProcess={store.processFloatingExpense}
                     onPayNow={store.payFixedExpenseNow}
                     onUnpay={store.unpayFixedExpense}
+                    isChargedThisMonth={isChargedThisMonth}
                 />
              </div>
           )}
