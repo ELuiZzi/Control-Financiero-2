@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { AppState, Balances, TransactionType, TargetType, FixedExpense, SplitConfig } from './types';
 import { INITIAL_STATE } from './constants';
-import { addBalances, getDelta, getDueCharges, monthKey, previousMonthKey, roundMoney } from './finance';
+import { addBalances, effectiveDueDay, fixedChargeId, getDelta, getDueCharges, isPaidEarly, monthKey, previousMonthKey, roundMoney } from './finance';
 import { applyOps, emptyLedger, Ledger, LedgerOp, LedgerTransaction, ledgerFromState, stateFromLedger } from './ledger';
 import { Repo, SyncStatus } from './repo';
 import { generateId } from './utils';
@@ -15,6 +15,8 @@ interface Actions {
   deleteFixedExpense: (id: string) => void;
   processFloatingExpense: (id: string) => void;
   processFixedExpensesForToday: () => void;
+  payFixedExpenseNow: (id: string) => void;
+  unpayFixedExpense: (id: string) => void;
   undoLastTransaction: () => void;
   updateSplitConfig: (config: AppState['splitConfig']) => void;
   resetState: () => void;
@@ -146,7 +148,7 @@ export const useStore = create<StoreState>((set, get) => {
           kind: 'putTx',
           tx: newTx({
             // id fijo por gasto y mes: el mismo cargo nunca se registra dos veces
-            id: `fixed_${ex.id}_${year}_${month + 1}`,
+            id: fixedChargeId(ex.id, year, month),
             date: date.toISOString(),
             type: 'gasto',
             value: ex.value,
@@ -166,9 +168,63 @@ export const useStore = create<StoreState>((set, get) => {
     },
 
     // Como los saldos se derivan del historial, deshacer es simplemente quitar el último movimiento
+    // Paga hoy un gasto programado. Los fijos quedan marcados como pagados este mes y no se
+    // vuelven a cobrar en su fecha; los flotantes se ejecutan como siempre.
+    payFixedExpenseNow: (id) => {
+      const target = get().fixedExpenses.find(e => e.id === id);
+      if (!target) return;
+      if (target.isFloating) { get().processFloatingExpense(id); return; }
+
+      // Primero se cobra lo que ya venció (meses atrasados incluidos)
+      get().processFixedExpensesForToday();
+      const ex = get().fixedExpenses.find(e => e.id === id);
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = now.getMonth();
+      if (!ex || ex.lastPaidMonthYear === monthKey(year, month)) return; // ya pagado este mes
+
+      const applied = getDelta('gasto', ex.target, ex.value, splitConfig());
+      const tx = newTx({
+        id: fixedChargeId(ex.id, year, month),
+        date: now.toISOString(),
+        type: 'gasto',
+        value: ex.value,
+        target: ex.target,
+        tags: ex.tags && ex.tags.length > 0 ? ex.tags : ['gasto_fijo'],
+        description: `[FIJO] ${ex.name} (adelantado)`,
+        applied,
+      }, addBalances(get(), applied));
+      commit([{ kind: 'putTx', tx }, { kind: 'putFixed', expense: { ...ex, lastPaidMonthYear: monthKey(year, month) } }]);
+    },
+
+    // Desmarca un pago adelantado (solo antes de su fecha): vuelve a quedar pendiente
+    unpayFixedExpense: (id) => {
+      const ex = get().fixedExpenses.find(e => e.id === id);
+      const now = new Date();
+      if (!ex || !isPaidEarly(ex, now)) return;
+      commit([
+        { kind: 'deleteTx', id: fixedChargeId(ex.id, now.getFullYear(), now.getMonth()) },
+        { kind: 'putFixed', expense: { ...ex, lastPaidMonthYear: previousMonthKey(now) } },
+      ]);
+    },
+
     undoLastTransaction: () => {
       const last = get().history[0];
-      if (last) commit([{ kind: 'deleteTx', id: last.id }]);
+      if (!last) return;
+      const ops: LedgerOp[] = [{ kind: 'deleteTx', id: last.id }];
+      // Si era el pago adelantado de un gasto fijo cuya fecha aún no llega, vuelve a quedar pendiente
+      const m = /^fixed_(.+)_(\d{4})_(\d{1,2})$/.exec(last.id);
+      if (m) {
+        const [, exId, y, mo] = m;
+        const year = Number(y);
+        const month = Number(mo) - 1;
+        const ex = get().fixedExpenses.find(e => e.id === exId);
+        const dueDate = ex && new Date(year, month, effectiveDueDay(ex.day, year, month));
+        if (ex && dueDate && ex.lastPaidMonthYear === monthKey(year, month) && dueDate.getTime() > Date.now()) {
+          ops.push({ kind: 'putFixed', expense: { ...ex, lastPaidMonthYear: previousMonthKey(new Date(year, month, 1)) } });
+        }
+      }
+      commit(ops);
     },
 
     updateSplitConfig: (config) => {

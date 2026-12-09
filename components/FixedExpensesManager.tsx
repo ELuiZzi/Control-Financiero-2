@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { FixedExpense, TargetType } from '../types';
-import { IconCalendar, IconTrash, IconEdit, IconCheck } from './Icons';
-import { effectiveDueDay } from '../finance';
+import { IconCalendar, IconTrash, IconEdit, IconCheck, IconRefresh } from './Icons';
+import { effectiveDueDay, isPaidEarly } from '../finance';
 
 interface FixedExpensesManagerProps {
   expenses: FixedExpense[];
@@ -9,9 +9,11 @@ interface FixedExpensesManagerProps {
   onEdit: (id: string, name: string, value: number, day: number, target: TargetType, tags: string[], isFloating: boolean) => void;
   onDelete: (id: string) => void;
   onProcess: (id: string) => void;
+  onPayNow: (id: string) => void;  // adelantar el pago de un gasto fijo de este mes
+  onUnpay: (id: string) => void;   // desmarcar un pago adelantado
 }
 
-export const FixedExpensesManager: React.FC<FixedExpensesManagerProps> = ({ expenses, onAdd, onEdit, onDelete, onProcess }) => {
+export const FixedExpensesManager: React.FC<FixedExpensesManagerProps> = ({ expenses, onAdd, onEdit, onDelete, onProcess, onPayNow, onUnpay }) => {
   const [name, setName] = useState('');
   const [val, setVal] = useState('');
   const [day, setDay] = useState('1');
@@ -108,9 +110,15 @@ export const FixedExpensesManager: React.FC<FixedExpensesManagerProps> = ({ expe
                     let alertClass = "text-emerald-500 bg-emerald-50";
                     let statusText = daysLeft === 1 ? 'Falta 1 día' : `Faltan ${daysLeft} días`;
 
+                    const paidEarly = isPaidEarly(ex, now);
+                    const canPayNow = !ex.isFloating && ex.lastPaidMonthYear !== currentMY;
+
                     if (ex.isFloating) {
                         alertClass = "text-indigo-600 bg-indigo-50 font-bold";
                         statusText = "Pendiente (Flotante)";
+                    } else if (paidEarly) {
+                        alertClass = "text-emerald-700 bg-emerald-50 font-bold";
+                        statusText = "Pagado por adelantado";
                     } else if (ex.lastPaidMonthYear === currentMY) {
                         alertClass = "text-gray-500 bg-gray-100";
                         statusText = "Pagado este mes";
@@ -138,6 +146,16 @@ export const FixedExpensesManager: React.FC<FixedExpensesManagerProps> = ({ expe
                                 {ex.isFloating && (
                                     <button onClick={() => { if(window.confirm(`¿Confirmar pago de ${ex.name}?`)) onProcess(ex.id) }} className="p-2 text-indigo-600 hover:text-white hover:bg-indigo-600 bg-indigo-50 rounded-lg" title="Ejecutar Pago">
                                         <IconCheck className="w-4 h-4" />
+                                    </button>
+                                )}
+                                {canPayNow && (
+                                    <button onClick={() => { if(window.confirm(`¿Pagar hoy ${ex.name}? Se descuenta ya y no se volverá a cobrar el día ${ex.day} de este mes.`)) onPayNow(ex.id) }} className="p-2 text-emerald-600 hover:text-white hover:bg-emerald-600 bg-emerald-50 rounded-lg" title="Pagar ahora" aria-label={`Pagar ahora ${ex.name}`}>
+                                        <IconCheck className="w-4 h-4" />
+                                    </button>
+                                )}
+                                {paidEarly && (
+                                    <button onClick={() => { if(window.confirm(`¿Desmarcar el pago adelantado de ${ex.name}? Se regresa el dinero y vuelve a quedar pendiente para el día ${ex.day}.`)) onUnpay(ex.id) }} className="p-2 text-amber-600 hover:text-white hover:bg-amber-600 bg-amber-50 rounded-lg" title="Desmarcar pago" aria-label={`Desmarcar pago de ${ex.name}`}>
+                                        <IconRefresh className="w-4 h-4" />
                                     </button>
                                 )}
                                 <button onClick={() => handleEditClick(ex)} className="p-2 text-blue-400 hover:bg-blue-50 rounded-lg"><IconEdit className="w-4 h-4" /></button>

@@ -118,6 +118,20 @@ export interface PendingCharge {
   dueDate: Date | null; // null = gasto flotante (sin fecha)
 }
 
+// Id del cargo de un gasto fijo en un mes. Es el mismo si lo cobra la app en su fecha o si se
+// paga por adelantado, así el mismo mes nunca se cobra dos veces (ni desde dos dispositivos).
+export const fixedChargeId = (expenseId: string, year: number, month: number) =>
+  `fixed_${expenseId}_${year}_${month + 1}`;
+
+// Gasto fijo ya pagado este mes antes de su fecha: se puede desmarcar mientras la fecha no llegue
+export const isPaidEarly = (expense: FixedExpense, now: Date = new Date()): boolean => {
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  return !expense.isFloating
+    && expense.lastPaidMonthYear === monthKey(year, month)
+    && effectiveDueDay(expense.day, year, month) > now.getDate();
+};
+
 // Pagos aún por descontar este mes: los flotantes siempre, y los fijos cuya fecha de este
 // mes no ha llegado (los ya vencidos se cobran solos y quedan en el historial).
 export const getPendingCharges = (expenses: FixedExpense[], now: Date = new Date()): PendingCharge[] => {

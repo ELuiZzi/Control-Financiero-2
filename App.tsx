@@ -180,7 +180,7 @@ function MainApp({ onSignOut }: { onSignOut?: (pendingWrites: boolean) => void }
   const store = useStore();
   const { 
     ahorro, personales, negocio, history, fixedExpenses, splitConfig, sync,
-    replaceState, addTransaction, processFixedExpensesForToday, undoLastTransaction, resetState 
+    replaceState, addTransaction, processFixedExpensesForToday, payFixedExpenseNow, undoLastTransaction, resetState 
   } = store;
 
   // Derive state for components that need the AppState object (incluye splitConfig para respaldos)
@@ -237,7 +237,7 @@ function MainApp({ onSignOut }: { onSignOut?: (pendingWrites: boolean) => void }
       <div className="max-w-md mx-auto px-4 py-6">
         
         {/* NIVEL 1: ALTA PRIORIDAD OPERATIVA (Decisiones Inmediatas) */}
-        <PredictiveDashboard state={state} />
+        <PredictiveDashboard state={state} onPay={payFixedExpenseNow} />
 
         <div className="mb-8">
             <TransactionForm 
