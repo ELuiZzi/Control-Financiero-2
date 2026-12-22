@@ -79,7 +79,7 @@ export const MorePage: React.FC<MorePageProps> = ({
         {sync && (
           <Section title="Tus datos">
             {status && <p className={`text-[15px] ${status.tone}`}>{status.text}</p>}
-            {sync.error && <p className="mt-1 text-sm text-red-700">{sync.error}</p>}
+            {sync.error && <p className="mt-1 text-sm text-negative">{sync.error}</p>}
             {sync.mode === 'cloud' ? (
               <>
                 <p className="mt-1 text-sm text-gray-600 leading-relaxed">
@@ -100,7 +100,7 @@ export const MorePage: React.FC<MorePageProps> = ({
               <span className="block"><b className="block text-[15px] font-semibold text-gray-900">Productos</b>{splitText('producto')}</span>
               <span className="block"><b className="block text-[15px] font-semibold text-gray-900">Servicios</b>{splitText('servicio')}</span>
             </span>
-            <span className="text-sm font-semibold text-blue-700">Editar</span>
+            <span className="text-sm font-semibold text-link">Editar</span>
             <IconChevronRight className="w-4 h-4 text-gray-400 shrink-0" />
           </button>
         </section>
@@ -109,7 +109,7 @@ export const MorePage: React.FC<MorePageProps> = ({
           <p className="text-sm text-gray-600 leading-relaxed mb-4">Un archivo con todos tus datos, en la carpeta Descargas.</p>
           <div className="space-y-2">
             <button type="button" onClick={() => exportBackup(state)} className="btn-primary w-full"><IconDownload className="w-5 h-5" />Guardar copia</button>
-            <label className="btn-secondary w-full cursor-pointer focus-within:ring-2 focus-within:ring-blue-700">
+            <label className="btn-secondary w-full cursor-pointer focus-within:ring-2 focus-within:ring-link">
               <IconUpload className="w-5 h-5" />Restaurar desde archivo
               <input
                 type="file"
@@ -149,8 +149,8 @@ export const MorePage: React.FC<MorePageProps> = ({
                     <span className="block text-[15px] font-medium break-words">{snap.name}</span>
                     <span className="block text-[13px] text-gray-600">{longDate(new Date(snap.date))}</span>
                   </span>
-                  <button type="button" onClick={() => restore(snap)} className="min-h-[44px] px-2 text-sm font-semibold text-blue-700">Restaurar</button>
-                  <button type="button" onClick={() => remove(snap)} aria-label={`Eliminar ${snap.name}`} className="w-11 h-11 grid place-items-center text-gray-500 hover:text-red-700"><IconTrash className="w-5 h-5" /></button>
+                  <button type="button" onClick={() => restore(snap)} className="min-h-[44px] px-2 text-sm font-semibold text-link">Restaurar</button>
+                  <button type="button" onClick={() => remove(snap)} aria-label={`Eliminar ${snap.name}`} className="w-11 h-11 grid place-items-center text-gray-500 hover:text-negative"><IconTrash className="w-5 h-5" /></button>
                 </li>
               ))}
             </ul>

@@ -12,15 +12,19 @@ export interface Balances {
 export interface Transaction {
   id: string;
   date: string;
-  type: TransactionType;
+  type: TransactionType | 'traspaso'; // traspaso: de 'source' a 'target', no es ingreso ni gasto
   value: number;
   target: TargetType;
+  source?: keyof Balances; // solo en traspasos: cuenta de la que sale el dinero
   tags: string[]; // Nuevo: Vector para sub-categorías (ej. ['suscripcion', 'software'])
   description?: string;
   balancesSnapshot?: Balances; // Saldos tras el movimiento (puede faltar en respaldos antiguos)
   applied?: Balances; // Efecto exacto aplicado a cada cuenta, para deshacerlo sin recalcular el split
   order?: number; // Orden de registro (más alto = más reciente); la fecha puede ser retroactiva
 }
+
+// Cada cuándo se cobra un gasto fijo; sin este dato es mensual
+export type Frequency = 'quincenal' | 'mensual' | 'bimestral' | 'trimestral' | 'semestral' | 'anual';
 
 export interface FixedExpense {
   id: string;
@@ -29,7 +33,10 @@ export interface FixedExpense {
   day: number;
   target: TargetType;
   tags: string[];
-  lastPaidMonthYear: string;
+  frequency?: Frequency;
+  day2?: number; // solo quincenal: segundo día del mes (después de 'day')
+  startMonth?: number; // más de un mes entre cobros: primer mes del año en que toca (0 = enero)
+  lastPaidMonthYear: string; // hasta dónde está cubierto: "<mes 0-11>-<año>", o "<mes>-<año>-1" si solo va el primer cobro quincenal
   isFloating?: boolean;
 }
 
