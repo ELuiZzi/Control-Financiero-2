@@ -1,11 +1,11 @@
 import React, { useState, useMemo } from 'react';
 import { Balances, SplitConfig, TargetType, Transaction } from '../types';
 import { Account, expenseAccount, isSplitTarget, movementDelta, MovementFields, roundMoney } from '../finance';
-import { ACCOUNTS, ACCOUNT_ORDER, longDate, money, parseAmount, time } from '../format';
+import { ACCOUNTS, ACCOUNT_ORDER, dayValue, money, movementDate, parseAmount, time } from '../format';
 import { chargePrefix } from './MovementRow';
 import { AccountDot, closeKeyboardOnCents, Segmented } from './ui';
 
-export type MovementValues = MovementFields & { description: string; tags: string[] };
+export type MovementValues = MovementFields & { description: string; tags: string[]; date: string };
 
 interface TransactionFormProps {
   tx?: Transaction; // movimiento a corregir; sin él, se registra uno nuevo
@@ -40,7 +40,9 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({ tx, onSave, on
     tx?.type === 'traspaso' ? { from: tx.source!, to: expenseAccount(tx.target) } : { from: 'negocio', to: 'personales' });
   const [description, setDescription] = useState(initialNote(tx, prefix));
   const [selectedTags, setSelectedTags] = useState<string[]>(tx?.tags ?? []);
+  const [day, setDay] = useState(dayValue(tx ? new Date(tx.date) : new Date()));
   const [error, setError] = useState<string | null>(null);
+  const [dateError, setDateError] = useState<string | null>(null);
 
   // Etiquetas sugeridas: las que ya tiene y las más usadas en movimientos del mismo tipo y cuenta
   const quickTags = useMemo(() => {
@@ -62,6 +64,10 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({ tx, onSave, on
                      ['gym', 'emergencia'];
     return Array.from(new Set([...(tx?.tags ?? []), ...[...new Set([...learned, ...defaults])].slice(0, 6)]));
   }, [type, target, history, tx]);
+
+  const now = new Date();
+  const today = dayValue(now);
+  const yesterday = dayValue(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
 
   const value = roundMoney(parseAmount(amount));
   const isValid = isFinite(value) && value > 0;
@@ -106,9 +112,11 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({ tx, onSave, on
       setError('Escribe un monto mayor a 0. Si es una salida de dinero, elige "Gasto".');
       return;
     }
+    if (!day || day < '2000-01-01') { setDateError('Elige una fecha.'); return; }
+    if (day > today) { setDateError('La fecha no puede ser después de hoy.'); return; }
     const isTransfer = type === 'traspaso';
     const note = description.trim() || (isTransfer ? '' : selectedTags.join(', ') || DEFAULT_NOTE);
-    onSave({ ...fields, description: prefix + note, tags: isTransfer ? [] : selectedTags });
+    onSave({ ...fields, description: prefix + note, tags: isTransfer ? [] : selectedTags, date: movementDate(day, tx?.date) });
   };
 
   const optionClass = (selected: boolean, selectedClass: string) =>
@@ -126,9 +134,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({ tx, onSave, on
   );
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
-      {tx && <p className="text-sm text-gray-600">{longDate(new Date(tx.date))}, {time(new Date(tx.date))}</p>}
-
+    <form onSubmit={handleSubmit} noValidate className="space-y-5">
       {!prefix && (
         <Segmented
           label="Tipo de movimiento"
@@ -212,6 +218,32 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({ tx, onSave, on
           </div>
         )}
       </div>
+
+      <fieldset>
+        <legend className="label">Fecha{tx && <span className="font-normal text-gray-500"> ({time(new Date(tx.date))})</span>}</legend>
+        <div className="flex gap-2">
+          {[{ label: 'Hoy', date: today }, { label: 'Ayer', date: yesterday }].map(o => (
+            <button
+              key={o.label}
+              type="button"
+              aria-pressed={day === o.date}
+              onClick={() => { setDay(o.date); setDateError(null); }}
+              className={`shrink-0 min-h-[48px] px-4 max-[359px]:px-3 rounded-xl border text-[15px] font-semibold transition-colors ${day === o.date ? 'bg-ink text-on-ink border-ink' : 'bg-surface text-gray-800 border-gray-300'}`}
+            >
+              {o.label}
+            </button>
+          ))}
+          <input
+            type="date"
+            aria-label="Otra fecha"
+            value={day}
+            max={today}
+            onChange={e => { setDay(e.target.value); setDateError(null); }}
+            className="field flex-1 min-w-0 appearance-none"
+          />
+        </div>
+        {dateError && <p role="alert" className="text-sm font-medium text-negative mt-2">{dateError}</p>}
+      </fieldset>
 
       <div>
         <label htmlFor="tx-note" className="label">Nota <span className="font-normal text-gray-500">(opcional)</span></label>

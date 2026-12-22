@@ -9,8 +9,8 @@ import { generateId } from './utils';
 interface Actions {
   connect: (repo: Repo) => () => void;
   replaceState: (state: AppState) => void;
-  addTransaction: (amount: number, type: TransactionType, target: TargetType, description: string, tags?: string[]) => void;
-  addTransfer: (amount: number, from: Account, to: Account, description: string) => void;
+  addTransaction: (amount: number, type: TransactionType, target: TargetType, description: string, tags?: string[], date?: string) => void;
+  addTransfer: (amount: number, from: Account, to: Account, description: string, date?: string) => void;
   addFixedExpense: (name: string, value: number, day: number, target: TargetType, tags: string[], isFloating?: boolean) => void;
   editFixedExpense: (id: string, name: string, value: number, day: number, target: TargetType, tags: string[], isFloating?: boolean) => void;
   deleteFixedExpense: (id: string) => void;
@@ -18,7 +18,7 @@ interface Actions {
   processFixedExpensesForToday: () => void;
   payFixedExpenseNow: (id: string) => void;
   unpayFixedExpense: (id: string) => void;
-  updateTransaction: (id: string, fields: MovementFields & Pick<Transaction, 'description' | 'tags'>) => void;
+  updateTransaction: (id: string, fields: MovementFields & Pick<Transaction, 'description' | 'tags' | 'date'>) => void;
   removeTransaction: (id: string) => void;
   updateSplitConfig: (config: AppState['splitConfig']) => void;
   resetState: () => void;
@@ -68,13 +68,13 @@ export const useStore = create<StoreState>((set, get) => {
     // Importar respaldo, restaurar un punto o migrar: reemplaza todo conservando los saldos exactos
     replaceState: (state) => commit([{ kind: 'replace', ledger: ledgerFromState(state) }]),
 
-    addTransaction: (amount, type, target, description, tags = []) => {
+    addTransaction: (amount, type, target, description, tags = [], date = new Date().toISOString()) => {
       const value = roundMoney(amount);
       if (!(value > 0)) return;
       const applied = getDelta(type, target, value, splitConfig());
       const tx = newTx({
         id: generateId(),
-        date: new Date().toISOString(),
+        date,
         type,
         value,
         target,
@@ -85,13 +85,13 @@ export const useStore = create<StoreState>((set, get) => {
       commit([{ kind: 'putTx', tx }]);
     },
 
-    addTransfer: (amount, from, to, description) => {
+    addTransfer: (amount, from, to, description, date = new Date().toISOString()) => {
       const value = roundMoney(amount);
       if (!(value > 0) || from === to) return;
       const applied = transferDelta(from, to, value);
       const tx = newTx({
         id: generateId(),
-        date: new Date().toISOString(),
+        date,
         type: 'traspaso',
         value,
         source: from,
@@ -227,8 +227,8 @@ export const useStore = create<StoreState>((set, get) => {
       ]);
     },
 
-    // Corrige un movimiento conservando su id, fecha y lugar en el historial
-    updateTransaction: (id, { type, value: amount, target, source, description, tags }) => {
+    // Corrige un movimiento conservando su id y su orden de registro
+    updateTransaction: (id, { type, value: amount, target, source, description, tags, date }) => {
       const old = get().ledger.transactions.find(t => t.id === id);
       const value = roundMoney(amount);
       if (!old || !(value > 0)) return;
@@ -236,7 +236,7 @@ export const useStore = create<StoreState>((set, get) => {
       const { balancesSnapshot, source: _, ...rest } = old; // el saldo guardado de entonces ya no aplica
       commit([{
         kind: 'putTx',
-        tx: { ...rest, type, value, target, ...(type === 'traspaso' && { source }), description: description?.trim() || undefined, tags, applied },
+        tx: { ...rest, date, type, value, target, ...(type === 'traspaso' && { source }), description: description?.trim() || undefined, tags, applied },
       }]);
     },
 

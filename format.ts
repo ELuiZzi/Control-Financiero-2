@@ -20,6 +20,23 @@ const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDat
 export const daysBetween = (from: Date, to: Date) =>
   Math.round((startOfDay(to).getTime() - startOfDay(from).getTime()) / 86_400_000);
 
+// Fecha local como la usa <input type="date"> (aaaa-mm-dd)
+export const dayValue = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+// Fecha de un movimiento a partir del día elegido. Al corregir uno se conserva su hora; uno nuevo
+// lleva la hora actual si es de hoy, o mediodía si es de otro día. Nunca queda en el futuro.
+export const movementDate = (day: string, original?: string, now = new Date()): string => {
+  const from = original ? new Date(original) : null;
+  if (from && dayValue(from) === day) return original!;
+  if (!from && day === dayValue(now)) return now.toISOString();
+  const [y, m, d] = day.split('-').map(Number);
+  const date = from ? new Date(y, m - 1, d, from.getHours(), from.getMinutes(), from.getSeconds()) : new Date(y, m - 1, d, 12);
+  return new Date(Math.min(date.getTime(), now.getTime())).toISOString();
+};
+
+export const newestFirst = (a: Transaction, b: Transaction) => new Date(b.date).getTime() - new Date(a.date).getTime();
+
 // "Hoy", "Ayer", "vie 19 de diciembre" (con año si no es el actual)
 export const dayTitle = (d: Date, now = new Date()) => {
   const ago = daysBetween(d, now);

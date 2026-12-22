@@ -2,7 +2,7 @@ import React from 'react';
 import { AppState, Transaction } from '../types';
 import { getPendingCharges, PendingCharge, roundMoney } from '../finance';
 import { SyncStatus } from '../repo';
-import { ACCOUNTS, ACCOUNT_ORDER, dayTitle, daysBetween, money, shortDate } from '../format';
+import { ACCOUNTS, ACCOUNT_ORDER, dayTitle, daysBetween, money, newestFirst, shortDate } from '../format';
 import { MovementRow } from './MovementRow';
 import { EmptyState } from './ui';
 import { IconCheck, IconChevronDown } from './Icons';
@@ -128,7 +128,7 @@ export const HomePage: React.FC<HomePageProps> = ({ state, sync, onPay, onShowMo
           <EmptyState title="Aún no hay movimientos">Toca el botón + para registrar tu primer ingreso o gasto.</EmptyState>
         ) : (
           <ul className="card divide-y divide-gray-100">
-            {state.history.slice(0, 5).map(t => <MovementRow key={t.id} tx={t} detail={recentDay(new Date(t.date))} onSelect={onSelect} />)}
+            {[...state.history].sort(newestFirst).slice(0, 5).map(t => <MovementRow key={t.id} tx={t} detail={recentDay(new Date(t.date))} onSelect={onSelect} />)}
           </ul>
         )}
       </section>

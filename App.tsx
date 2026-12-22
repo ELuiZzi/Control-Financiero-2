@@ -6,7 +6,7 @@ import { useStore } from './store';
 import { normalizeState, NormalizeResult } from './normalize';
 import { generateId } from './utils';
 import { earlyPaidExpense, expenseAccount, floatingFromCharge, PendingCharge } from './finance';
-import { ACCOUNTS, money, shortDate, TYPE_LABEL } from './format';
+import { ACCOUNTS, dayValue, money, shortDate, TYPE_LABEL } from './format';
 import { emptyLedger, Ledger, LedgerOp, ledgerFromState } from './ledger';
 import { LocalRepo } from './repo';
 import { isCloudConfigured } from './cloudConfig';
@@ -292,13 +292,15 @@ function MainApp({ onSignOut }: { onSignOut?: (pendingWrites: boolean) => void }
     if (last) removeMovement(last, '¿Deshacer el último movimiento?', 'Deshacer', 'Movimiento deshecho');
   };
 
-  const addMovement = ({ type, value, target, source, description, tags }: MovementValues) => {
-    if (type === 'traspaso') store.addTransfer(value, source!, expenseAccount(target), description);
-    else store.addTransaction(value, type, target, description, tags);
+  const addMovement = ({ type, value, target, source, description, tags, date }: MovementValues) => {
+    if (type === 'traspaso') store.addTransfer(value, source!, expenseAccount(target), description, date);
+    else store.addTransaction(value, type, target, description, tags, date);
     closeSheet();
-    toastWithUndo(type === 'traspaso'
+    // De otro día puede no verse en la lista del momento: se dice dónde quedó
+    const when = dayValue(new Date(date)) === dayValue(new Date()) ? '' : `, ${shortDate(new Date(date))}`;
+    toastWithUndo((type === 'traspaso'
       ? `${money(value)} pasaron de ${ACCOUNTS[source!].label} a ${ACCOUNTS[expenseAccount(target)].label}`
-      : `${TYPE_LABEL[type]} de ${money(value)} registrado`);
+      : `${TYPE_LABEL[type]} de ${money(value)} registrado`) + when);
   };
 
   const pay = async ({ expense, account, dueDate }: PendingCharge) => {

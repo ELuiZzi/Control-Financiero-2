@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Transaction } from '../types';
 import { daysInMonth, roundMoney } from '../finance';
-import { dayTitle, money, time } from '../format';
+import { dayTitle, money, newestFirst, time } from '../format';
 import { movementAccounts, MovementRow, movementOrigin } from './MovementRow';
 import { EmptyState, PageHeader } from './ui';
 import { IconChevronLeft, IconChevronRight } from './Icons';
@@ -74,7 +74,7 @@ export const MovementsPage: React.FC<{ history: Transaction[]; onUndo: () => voi
   // Buscando se revisa todo el historial; si no, solo el mes elegido
   const found = (searching ? history.filter(t => { const text = searchable(t); return words.every(w => text.includes(w)); }) : inMonth)
     .slice()
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    .sort(newestFirst);
 
   const days: { title: string; items: Transaction[] }[] = [];
   found.slice(0, visible).forEach(t => {
