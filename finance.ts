@@ -58,6 +58,10 @@ export const getDelta = (type: TransactionType, target: TargetType, value: numbe
 
 export type Account = keyof Balances;
 
+// Pasar dinero de una cuenta a otra: el total no cambia
+export const transferDelta = (from: Account, to: Account, value: number): Balances =>
+  from === to ? { ...ZERO_BALANCES } : { ...ZERO_BALANCES, [from]: -value, [to]: value };
+
 // Cuenta de la que sale un gasto (los destinos 'auto' de ingresos no aplican: van a personales)
 export const expenseAccount = (target: TargetType): Account =>
   target === 'ahorro' || target === 'negocio' ? target : 'personales';

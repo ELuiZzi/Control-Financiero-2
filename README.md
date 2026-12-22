@@ -6,6 +6,7 @@ PWA de control financiero personal y de negocio. Sin configuración, todo se gua
 
 - Tres cuentas: **Reserva (ahorro)**, **Personales** y **Lumtech (negocio)**.
 - Ingresos con reparto automático configurable para productos y servicios (se reparte en centavos exactos).
+- Traspasos entre cuentas, que no cuentan como ingreso ni gasto.
 - Gastos fijos mensuales, que se cobran solos (incluidos los meses atrasados), y gastos flotantes, que se pagan a mano.
 - Resumen mensual, auditoría por etiquetas e historial con opción de deshacer.
 - Respaldos en archivo JSON y puntos de restauración dentro del navegador.

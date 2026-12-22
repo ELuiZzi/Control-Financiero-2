@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { AppState, Balances, TransactionType, TargetType, FixedExpense, SplitConfig } from './types';
 import { INITIAL_STATE } from './constants';
-import { addBalances, effectiveDueDay, fixedChargeId, getDelta, getDueCharges, initialLastPaid, isPaidEarly, monthKey, previousMonthKey, roundMoney } from './finance';
+import { Account, addBalances, effectiveDueDay, fixedChargeId, getDelta, getDueCharges, initialLastPaid, isPaidEarly, monthKey, previousMonthKey, roundMoney, transferDelta } from './finance';
 import { applyOps, emptyLedger, Ledger, LedgerOp, LedgerTransaction, ledgerFromState, stateFromLedger } from './ledger';
 import { Repo, SyncStatus } from './repo';
 import { generateId } from './utils';
@@ -10,6 +10,7 @@ interface Actions {
   connect: (repo: Repo) => () => void;
   replaceState: (state: AppState) => void;
   addTransaction: (amount: number, type: TransactionType, target: TargetType, description: string, tags?: string[]) => void;
+  addTransfer: (amount: number, from: Account, to: Account, description: string) => void;
   addFixedExpense: (name: string, value: number, day: number, target: TargetType, tags: string[], isFloating?: boolean) => void;
   editFixedExpense: (id: string, name: string, value: number, day: number, target: TargetType, tags: string[], isFloating?: boolean) => void;
   deleteFixedExpense: (id: string) => void;
@@ -77,6 +78,24 @@ export const useStore = create<StoreState>((set, get) => {
         value,
         target,
         tags,
+        description: description.trim() || undefined,
+        applied,
+      }, addBalances(get(), applied));
+      commit([{ kind: 'putTx', tx }]);
+    },
+
+    addTransfer: (amount, from, to, description) => {
+      const value = roundMoney(amount);
+      if (!(value > 0) || from === to) return;
+      const applied = transferDelta(from, to, value);
+      const tx = newTx({
+        id: generateId(),
+        date: new Date().toISOString(),
+        type: 'traspaso',
+        value,
+        source: from,
+        target: to,
+        tags: [],
         description: description.trim() || undefined,
         applied,
       }, addBalances(get(), applied));

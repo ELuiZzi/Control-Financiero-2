@@ -1,8 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Transaction } from '../types';
-import { expenseAccount } from '../finance';
-import { dayTitle, money, targetLabel, time } from '../format';
-import { MovementRow, movementOrigin } from './MovementRow';
+import { dayTitle, money, time } from '../format';
+import { movementAccounts, MovementRow, movementOrigin } from './MovementRow';
 import { EmptyState, PageHeader } from './ui';
 import { IconChevronLeft, IconChevronRight } from './Icons';
 
@@ -13,7 +12,7 @@ const SWIPE_PX = 50;
 const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
 const searchable = (t: Transaction) =>
-  plain([t.description, ...(t.tags || []), targetLabel(t.type === 'ingreso' ? t.target : expenseAccount(t.target)), movementOrigin(t), t.type, t.value.toFixed(2)].filter(Boolean).join(' '));
+  plain([t.description, ...(t.tags || []), movementAccounts(t), movementOrigin(t), t.type, t.value.toFixed(2)].filter(Boolean).join(' '));
 
 export const MovementsPage: React.FC<{ history: Transaction[]; onUndo: () => void }> = ({ history, onUndo }) => {
   const now = new Date();
@@ -44,6 +43,7 @@ export const MovementsPage: React.FC<{ history: Transaction[]; onUndo: () => voi
     let income = 0, expense = 0;
     const byTag = new Map<string, number>();
     inMonth.forEach(t => {
+      if (t.type === 'traspaso') return; // cambia de cuenta, no entra ni sale
       if (t.type === 'ingreso') { income += t.value; return; }
       expense += t.value;
       const tags = t.tags?.length ? t.tags.map(tag => tag.trim().toLowerCase()) : ['sin etiqueta'];

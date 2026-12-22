@@ -5,8 +5,8 @@ import { DB } from './db';
 import { useStore } from './store';
 import { normalizeState, NormalizeResult } from './normalize';
 import { generateId } from './utils';
-import { PendingCharge } from './finance';
-import { ACCOUNTS, money, shortDate } from './format';
+import { Account, PendingCharge } from './finance';
+import { ACCOUNTS, money, shortDate, TYPE_LABEL } from './format';
 import { emptyLedger, Ledger, LedgerOp, ledgerFromState } from './ledger';
 import { LocalRepo } from './repo';
 import { isCloudConfigured } from './cloudConfig';
@@ -16,7 +16,7 @@ import { HomePage } from './components/HomePage';
 import { PaymentsPage } from './components/PaymentsPage';
 import { PaymentForm, PaymentValues } from './components/PaymentForm';
 import { MovementsPage } from './components/MovementsPage';
-import { movementTitle } from './components/MovementRow';
+import { movementAccounts, movementTitle } from './components/MovementRow';
 import { MorePage } from './components/MorePage';
 import { SplitForm } from './components/SplitForm';
 import { BottomNav, Tab } from './components/BottomNav';
@@ -276,7 +276,13 @@ function MainApp({ onSignOut }: { onSignOut?: (pendingWrites: boolean) => void }
   const addTransaction = (amount: number, type: TransactionType, target: TargetType, description: string, tags: string[]) => {
     store.addTransaction(amount, type, target, description, tags);
     closeSheet();
-    toastWithUndo(`${type === 'ingreso' ? 'Ingreso' : 'Gasto'} de ${money(amount)} registrado`);
+    toastWithUndo(`${TYPE_LABEL[type]} de ${money(amount)} registrado`);
+  };
+
+  const addTransfer = (amount: number, from: Account, to: Account, description: string) => {
+    store.addTransfer(amount, from, to, description);
+    closeSheet();
+    toastWithUndo(`${money(amount)} pasaron de ${ACCOUNTS[from].label} a ${ACCOUNTS[to].label}`);
   };
 
   const undoLast = async () => {
@@ -284,7 +290,7 @@ function MainApp({ onSignOut }: { onSignOut?: (pendingWrites: boolean) => void }
     if (!last) return;
     const ok = await confirmDialog({
       title: '¿Deshacer el último movimiento?',
-      message: `${last.type === 'ingreso' ? 'Ingreso' : 'Gasto'}: ${movementTitle(last)}, ${money(last.value)}. Se quita del historial y los saldos se corrigen.`
+      message: `${last.type === 'traspaso' ? movementAccounts(last) : `${TYPE_LABEL[last.type]}: ${movementTitle(last)}`}, ${money(last.value)}. Se quita del historial y los saldos se corrigen.`
         + (last.id.startsWith('float_') ? '\n\nEra un pago flotante: no regresa a la lista de pagos, tendrías que programarlo otra vez.' : ''),
       confirmLabel: 'Deshacer',
       danger: true,
@@ -407,7 +413,7 @@ function MainApp({ onSignOut }: { onSignOut?: (pendingWrites: boolean) => void }
 
       {sheet?.kind === 'registrar' && (
         <Sheet title="Registrar" onClose={closeSheet}>
-          <TransactionForm onAdd={addTransaction} history={history} balances={state} splitConfig={splitConfig} />
+          <TransactionForm onAdd={addTransaction} onTransfer={addTransfer} history={history} balances={state} splitConfig={splitConfig} />
         </Sheet>
       )}
       {sheet?.kind === 'pago' && (

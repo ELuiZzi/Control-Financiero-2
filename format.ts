@@ -1,4 +1,4 @@
-import { TargetType } from './types';
+import { TargetType, Transaction } from './types';
 import { Account } from './finance';
 
 const LOCALE = 'es-MX';
@@ -40,6 +40,8 @@ export const ACCOUNTS: Record<Account, { label: string; detail: string; card: st
 };
 
 export const ACCOUNT_ORDER: Account[] = ['negocio', 'personales', 'ahorro'];
+
+export const TYPE_LABEL: Record<Transaction['type'], string> = { ingreso: 'Ingreso', gasto: 'Gasto', traspaso: 'Traspaso' };
 
 export const targetLabel = (target: TargetType) => {
   if (target === 'auto' || target === 'auto_producto') return 'Repartido (producto)';

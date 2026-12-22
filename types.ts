@@ -12,9 +12,10 @@ export interface Balances {
 export interface Transaction {
   id: string;
   date: string;
-  type: TransactionType;
+  type: TransactionType | 'traspaso'; // traspaso: de 'source' a 'target', no es ingreso ni gasto
   value: number;
   target: TargetType;
+  source?: keyof Balances; // solo en traspasos: cuenta de la que sale el dinero
   tags: string[]; // Nuevo: Vector para sub-categorías (ej. ['suscripcion', 'software'])
   description?: string;
   balancesSnapshot?: Balances; // Saldos tras el movimiento (puede faltar en respaldos antiguos)

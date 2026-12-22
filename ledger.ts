@@ -1,6 +1,6 @@
 import { AppState, Balances, FixedExpense, SplitConfig, Transaction } from './types';
 import { INITIAL_STATE } from './constants';
-import { getDelta, sumBalances, ZERO_BALANCES } from './finance';
+import { expenseAccount, getDelta, sumBalances, transferDelta, ZERO_BALANCES } from './finance';
 
 // Modelo de almacenamiento: los saldos no se guardan sueltos, se derivan de
 //   saldos = base + Σ efecto (applied) de cada movimiento
@@ -37,6 +37,7 @@ const totalCents = (b: Balances) =>
 // Tolerancia de 3 centavos: versiones anteriores redondeaban cada parte del split por separado.
 const SNAPSHOT_TOLERANCE_CENTS = 3;
 const inferApplied = (tx: Transaction, previous: Transaction | undefined, splitConfig: SplitConfig): Balances => {
+  if (tx.type === 'traspaso') return transferDelta(tx.source!, expenseAccount(tx.target), tx.value);
   if (tx.balancesSnapshot && previous?.balancesSnapshot) {
     const d = diff(tx.balancesSnapshot, previous.balancesSnapshot);
     const expected = Math.round((tx.type === 'ingreso' ? tx.value : -tx.value) * 100);

@@ -12,6 +12,8 @@ const toNumber = (v: unknown): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
+const isAccount = (v: unknown): v is keyof Balances => v === 'ahorro' || v === 'personales' || v === 'negocio';
+
 const toTarget = (v: unknown): TargetType | null => {
   if (v === 'inversion') return 'negocio';
   return TARGETS.includes(v as TargetType) ? (v as TargetType) : null;
@@ -52,7 +54,9 @@ const toTransaction = (t: any): Transaction | null => {
   const value = toNumber(t.value);
   const target = toTarget(t.target);
   const date = typeof t.date === 'string' && !isNaN(Date.parse(t.date)) ? t.date : null;
-  if (value === null || !target || !date || (t.type !== 'ingreso' && t.type !== 'gasto')) return null;
+  if (value === null || !target || !date) return null;
+  const isTransfer = t.type === 'traspaso' && isAccount(t.source) && isAccount(target) && t.source !== target;
+  if (t.type !== 'ingreso' && t.type !== 'gasto' && !isTransfer) return null;
 
   const balancesSnapshot = toBalances(t.balancesSnapshot);
   const applied = toBalances(t.applied);
@@ -62,6 +66,7 @@ const toTransaction = (t: any): Transaction | null => {
     type: t.type,
     value: roundMoney(value),
     target,
+    ...(isTransfer && { source: t.source }),
     tags: toTags(t.tags),
     description: typeof t.description === 'string' ? t.description : undefined,
     ...(balancesSnapshot && { balancesSnapshot }),
