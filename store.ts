@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { AppState, Balances, TransactionType, TargetType, FixedExpense, SplitConfig } from './types';
 import { INITIAL_STATE } from './constants';
-import { Account, addBalances, effectiveDueDay, fixedChargeId, getDelta, getDueCharges, initialLastPaid, isPaidEarly, monthKey, previousMonthKey, roundMoney, transferDelta } from './finance';
+import { Account, addBalances, effectiveDueDay, fixedChargeId, floatingCharge, floatingFromCharge, getDelta, getDueCharges, initialLastPaid, isPaidEarly, monthKey, previousMonthKey, roundMoney, transferDelta } from './finance';
 import { applyOps, emptyLedger, Ledger, LedgerOp, LedgerTransaction, ledgerFromState, stateFromLedger } from './ledger';
 import { Repo, SyncStatus } from './repo';
 import { generateId } from './utils';
@@ -134,14 +134,11 @@ export const useStore = create<StoreState>((set, get) => {
       if (!expense) return;
       const applied = getDelta('gasto', expense.target, expense.value, splitConfig());
       const tx = newTx({
-        // id fijo: si dos dispositivos lo pagan a la vez, cuenta una sola vez
-        id: `float_${expense.id}`,
+        ...floatingCharge(expense),
         date: new Date().toISOString(),
         type: 'gasto',
         value: expense.value,
         target: expense.target,
-        tags: expense.tags && expense.tags.length > 0 ? expense.tags : ['flotante'],
-        description: `[EJECUTADO] ${expense.name}`,
         applied,
       }, addBalances(get(), applied));
       commit([{ kind: 'putTx', tx }, { kind: 'deleteFixed', id }]);
@@ -234,6 +231,9 @@ export const useStore = create<StoreState>((set, get) => {
       const last = get().history[0];
       if (!last) return;
       const ops: LedgerOp[] = [{ kind: 'deleteTx', id: last.id }];
+      // Si era el pago de un flotante, regresa a la lista de pagos
+      const floating = floatingFromCharge(last);
+      if (floating && !get().fixedExpenses.some(e => e.id === floating.id)) ops.push({ kind: 'putFixed', expense: floating });
       // Si era el pago adelantado de un gasto fijo cuya fecha aún no llega, vuelve a quedar pendiente
       const m = /^fixed_(.+)_(\d{4})_(\d{1,2})$/.exec(last.id);
       if (m) {

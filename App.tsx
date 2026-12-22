@@ -5,7 +5,7 @@ import { DB } from './db';
 import { useStore } from './store';
 import { normalizeState, NormalizeResult } from './normalize';
 import { generateId } from './utils';
-import { Account, PendingCharge } from './finance';
+import { Account, floatingFromCharge, PendingCharge } from './finance';
 import { ACCOUNTS, money, shortDate, TYPE_LABEL } from './format';
 import { emptyLedger, Ledger, LedgerOp, ledgerFromState } from './ledger';
 import { LocalRepo } from './repo';
@@ -291,7 +291,7 @@ function MainApp({ onSignOut }: { onSignOut?: (pendingWrites: boolean) => void }
     const ok = await confirmDialog({
       title: '¿Deshacer el último movimiento?',
       message: `${last.type === 'traspaso' ? movementAccounts(last) : `${TYPE_LABEL[last.type]}: ${movementTitle(last)}`}, ${money(last.value)}. Se quita del historial y los saldos se corrigen.`
-        + (last.id.startsWith('float_') ? '\n\nEra un pago flotante: no regresa a la lista de pagos, tendrías que programarlo otra vez.' : ''),
+        + (floatingFromCharge(last) ? '\n\nEl pago flotante vuelve a tu lista de pagos.' : ''),
       confirmLabel: 'Deshacer',
       danger: true,
     });
@@ -310,9 +310,7 @@ function MainApp({ onSignOut }: { onSignOut?: (pendingWrites: boolean) => void }
     });
     if (!ok) return;
     store.payFixedExpenseNow(expense.id);
-    // Deshacer un flotante no lo regresa a la lista, así que ahí no se ofrece
-    if (dueDate) toastWithUndo(`${expense.name} pagado`);
-    else showToast(`${expense.name} pagado`);
+    toastWithUndo(`${expense.name} pagado`);
   };
 
   const unpay = async (expense: FixedExpense) => {

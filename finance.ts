@@ -1,4 +1,4 @@
-import { AppState, Balances, FixedExpense, SplitPercentages, TargetType, TransactionType } from './types';
+import { AppState, Balances, FixedExpense, SplitPercentages, TargetType, Transaction, TransactionType } from './types';
 import { INITIAL_STATE } from './constants';
 
 export const roundMoney = (v: number) => Math.round(v * 100) / 100;
@@ -135,6 +135,32 @@ export const initialLastPaid = (day: number, now: Date = new Date()): string => 
 // paga por adelantado, así el mismo mes nunca se cobra dos veces (ni desde dos dispositivos).
 export const fixedChargeId = (expenseId: string, year: number, month: number) =>
   `fixed_${expenseId}_${year}_${month + 1}`;
+
+// Id del pago de un gasto flotante: si dos dispositivos lo pagan a la vez, cuenta una sola vez
+const FLOATING_ID = 'float_';
+const FLOATING_PREFIX = '[EJECUTADO] ';
+const FLOATING_TAG = 'flotante'; // etiqueta del cargo cuando el gasto no tenía ninguna
+
+export const floatingCharge = (expense: FixedExpense) => ({
+  id: `${FLOATING_ID}${expense.id}`,
+  description: `${FLOATING_PREFIX}${expense.name}`,
+  tags: expense.tags?.length ? expense.tags : [FLOATING_TAG],
+});
+
+// El gasto flotante tal como estaba antes de pagarse, para regresarlo a la lista al deshacer
+export const floatingFromCharge = (tx: Transaction): FixedExpense | null => {
+  if (!tx.id.startsWith(FLOATING_ID) || !tx.description?.startsWith(FLOATING_PREFIX)) return null;
+  return {
+    id: tx.id.slice(FLOATING_ID.length),
+    name: tx.description.slice(FLOATING_PREFIX.length),
+    value: tx.value,
+    day: 1, // un flotante no usa el día
+    target: tx.target,
+    tags: tx.tags.length === 1 && tx.tags[0] === FLOATING_TAG ? [] : tx.tags,
+    lastPaidMonthYear: '',
+    isFloating: true,
+  };
+};
 
 // Gasto fijo ya pagado este mes antes de su fecha: se puede desmarcar mientras la fecha no llegue
 export const isPaidEarly = (expense: FixedExpense, now: Date = new Date()): boolean => {
