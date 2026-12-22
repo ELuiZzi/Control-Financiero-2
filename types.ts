@@ -23,6 +23,9 @@ export interface Transaction {
   order?: number; // Orden de registro (más alto = más reciente); la fecha puede ser retroactiva
 }
 
+// Cada cuándo se cobra un gasto fijo; sin este dato es mensual
+export type Frequency = 'quincenal' | 'mensual' | 'bimestral' | 'trimestral' | 'semestral' | 'anual';
+
 export interface FixedExpense {
   id: string;
   name: string;
@@ -30,7 +33,10 @@ export interface FixedExpense {
   day: number;
   target: TargetType;
   tags: string[];
-  lastPaidMonthYear: string;
+  frequency?: Frequency;
+  day2?: number; // solo quincenal: segundo día del mes (después de 'day')
+  startMonth?: number; // más de un mes entre cobros: primer mes del año en que toca (0 = enero)
+  lastPaidMonthYear: string; // hasta dónde está cubierto: "<mes 0-11>-<año>", o "<mes>-<año>-1" si solo va el primer cobro quincenal
   isFloating?: boolean;
 }
 

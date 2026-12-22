@@ -1,5 +1,5 @@
-import { AppState, Balances, FixedExpense, SplitConfig, SplitPercentages, TargetType, Transaction } from './types';
-import { roundMoney } from './finance';
+import { AppState, Balances, FixedExpense, Frequency, SplitConfig, SplitPercentages, TargetType, Transaction } from './types';
+import { FREQUENCY_MONTHS, roundMoney, Schedule } from './finance';
 import { generateId } from './utils';
 
 // Valida y repara datos que vienen de fuera de la app (respaldos, puntos de restauración,
@@ -74,6 +74,21 @@ const toTransaction = (t: any): Transaction | null => {
   };
 };
 
+const toDay = (v: number) => Math.min(31, Math.max(1, Math.round(v)));
+
+// Cada cuándo se cobra. Si no se entiende, null: tratarlo como mensual cobraría de más.
+const toSchedule = (e: any): Omit<Schedule, 'day'> | null => {
+  if (e.frequency === undefined || e.frequency === null || e.frequency === 'mensual') return {};
+  if (!Object.keys(FREQUENCY_MONTHS).includes(e.frequency)) return null;
+  const frequency = e.frequency as Frequency;
+  if (frequency === 'quincenal') {
+    const day2 = toNumber(e.day2);
+    return day2 === null ? null : { frequency, day2: toDay(day2) };
+  }
+  const startMonth = toNumber(e.startMonth);
+  return startMonth !== null && Number.isInteger(startMonth) && startMonth >= 0 && startMonth < FREQUENCY_MONTHS[frequency] ? { frequency, startMonth } : null;
+};
+
 const toFixedExpense = (e: any): FixedExpense | null => {
   if (!e || typeof e !== 'object') return null;
   const value = toNumber(e.value);
@@ -81,13 +96,15 @@ const toFixedExpense = (e: any): FixedExpense | null => {
   const target = toTarget(e.target);
   const isFloating = e.isFloating === true;
   if (typeof e.name !== 'string' || !e.name.trim() || value === null || value <= 0 || !target) return null;
-  if (!isFloating && day === null) return null;
+  const schedule = isFloating ? {} : toSchedule(e);
+  if ((!isFloating && day === null) || !schedule) return null;
 
   return {
     id: toId(e.id),
     name: e.name,
     value: roundMoney(value),
-    day: Math.min(31, Math.max(1, Math.round(day ?? 1))),
+    day: toDay(day ?? 1),
+    ...schedule,
     target,
     tags: toTags(e.tags),
     lastPaidMonthYear: typeof e.lastPaidMonthYear === 'string' ? e.lastPaidMonthYear : '',

@@ -1,7 +1,7 @@
 import React from 'react';
 import { FixedExpense, Transaction } from '../types';
-import { expenseAccount, fixedChargeId, getPendingCharges, isPaidEarly, monthKey, PendingCharge, roundMoney } from '../finance';
-import { ACCOUNTS, ACCOUNT_ORDER, daysBetween, money, shortDate } from '../format';
+import { earlyPaid, expenseAccount, frequencyOf, getPendingCharges, nextOccurrence, paidThisMonth, PendingCharge, roundMoney } from '../finance';
+import { ACCOUNTS, ACCOUNT_ORDER, daysBetween, money, shortDate, shortDateYear } from '../format';
 import { AccountDot, EmptyState, PageHeader } from './ui';
 import { IconCheck, IconChevronRight, IconPlus } from './Icons';
 
@@ -22,37 +22,29 @@ const dueText = (due: Date, now: Date) => {
 
 export const PaymentsPage: React.FC<PaymentsPageProps> = ({ expenses, history, onPay, onUnpay, onEdit, onNew }) => {
   const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth();
-
-  // ¿Ya se cobró este mes? (cargo con su id fijo, o por descripción en datos antiguos)
-  const isCharged = (ex: FixedExpense) => {
-    const id = fixedChargeId(ex.id, year, month);
-    return history.some(t => {
-      if (t.id === id) return true;
-      const d = new Date(t.date);
-      return t.description?.startsWith(`[FIJO] ${ex.name}`) && d.getMonth() === month && d.getFullYear() === year;
-    });
-  };
 
   const pending = getPendingCharges(expenses, now)
     .sort((a, b) => (a.dueDate?.getTime() ?? Infinity) - (b.dueDate?.getTime() ?? Infinity));
-  const covered = expenses
-    .filter(ex => !ex.isFloating && ex.lastPaidMonthYear === monthKey(year, month))
-    .sort((a, b) => a.day - b.day);
-  const paid = covered.filter(ex => isPaidEarly(ex, now) || isCharged(ex));
-  // Se programaron con un día que ya había pasado: el primer cobro es el mes siguiente
-  const nextMonth = covered.filter(ex => !paid.includes(ex));
+  const paid = expenses
+    .flatMap(ex => paidThisMonth(ex, history, now).map(({ date }) => ({ ex, date, early: earlyPaid(ex, history, now)?.date.getTime() === date.getTime() })))
+    .sort((a, b) => a.date.getTime() - b.date.getTime());
+  // Nada por cobrar ni cobrado este mes: su siguiente fecha es más adelante
+  const later = expenses
+    .filter(ex => !ex.isFloating && !pending.some(c => c.expense.id === ex.id) && !paid.some(p => p.ex.id === ex.id))
+    .map(ex => ({ ex, date: nextOccurrence(ex, now)?.date }))
+    .sort((a, b) => (a.date?.getTime() ?? Infinity) - (b.date?.getTime() ?? Infinity));
 
   const total = roundMoney(pending.reduce((acc, c) => acc + c.expense.value, 0));
   const byAccount = ACCOUNT_ORDER
     .map(account => ({ account, owed: roundMoney(pending.filter(c => c.account === account).reduce((acc, c) => acc + c.expense.value, 0)) }))
     .filter(x => x.owed > 0);
 
-  const row = (ex: FixedExpense, detail: string, before: React.ReactNode, urgent = false) => {
+  const isMonthly = (ex: FixedExpense) => frequencyOf(ex) === 'mensual';
+
+  const row = (ex: FixedExpense, detail: string, before: React.ReactNode, urgent = false, key = ex.id) => {
     const account = expenseAccount(ex.target);
     return (
-      <li key={ex.id} className="flex items-center">
+      <li key={key} className="flex items-center">
         {before}
         <button type="button" onClick={() => onEdit(ex)} aria-label={`Editar ${ex.name}`} className="flex-1 min-w-0 flex items-center gap-2 text-left py-3 pr-3 min-h-[60px]">
           <span className="flex-1 min-w-0">
@@ -81,7 +73,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({ expenses, history, o
 
       {expenses.length === 0 ? (
         <EmptyState title="No tienes pagos programados">
-          Programa tus gastos fijos (renta, internet) para que se descuenten solos cada mes.
+          Programa tus gastos fijos (renta, internet, seguro) para que se descuenten solos en su fecha.
         </EmptyState>
       ) : (
         <div className="space-y-7">
@@ -104,12 +96,13 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({ expenses, history, o
                 {pending.map(c => row(
                   c.expense,
                   c.dueDate ? dueText(c.dueDate, now) : 'Flotante, sin fecha',
-                  <button type="button" onClick={() => onPay(c)} aria-label={`Marcar ${c.expense.name} como pagado`} className="group shrink-0 w-14 h-14 grid place-items-center">
+                  <button type="button" onClick={() => onPay(c)} disabled={!c.payable} aria-label={`Marcar ${c.expense.name} como pagado`} className="group shrink-0 w-14 h-14 grid place-items-center disabled:opacity-40 disabled:pointer-events-none">
                     <span className="w-7 h-7 rounded-full border-2 border-gray-400 grid place-items-center text-gray-900 group-hover:border-gray-900 group-active:bg-gray-200">
                       <IconCheck className="w-4 h-4 opacity-0 group-hover:opacity-100" />
                     </span>
                   </button>,
                   !!c.dueDate && daysBetween(now, c.dueDate) <= 3,
+                  `${c.expense.id}-${c.dueDate?.getDate()}`,
                 ))}
               </ul>
             )}
@@ -119,23 +112,28 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({ expenses, history, o
             <section>
               <h2 className="text-lg font-bold mb-2">Pagados</h2>
               <ul className="card divide-y divide-gray-100">
-                {paid.map(ex => {
+                {paid.map(({ ex, date, early }) => {
                   const mark = <span className="w-7 h-7 rounded-full bg-emerald-700 text-white grid place-items-center"><IconCheck className="w-4 h-4" /></span>;
-                  return isPaidEarly(ex, now)
-                    ? row(ex, `adelantado, vencía el día ${ex.day}`, (
-                        <button type="button" onClick={() => onUnpay(ex)} aria-label={`Desmarcar pago de ${ex.name}`} className="shrink-0 w-14 h-14 grid place-items-center">{mark}</button>
-                      ))
-                    : row(ex, `día ${ex.day} de cada mes`, <span className="shrink-0 w-14 h-14 grid place-items-center" aria-hidden="true">{mark}</span>);
+                  const isEarly = daysBetween(now, date) > 0;
+                  return row(
+                    ex,
+                    isEarly ? `adelantado, vencía el día ${date.getDate()}` : isMonthly(ex) ? `día ${ex.day} de cada mes` : `${shortDate(date)}, ${frequencyOf(ex)}`,
+                    early
+                      ? <button type="button" onClick={() => onUnpay(ex)} aria-label={`Desmarcar pago de ${ex.name}`} className="shrink-0 w-14 h-14 grid place-items-center">{mark}</button>
+                      : <span className="shrink-0 w-14 h-14 grid place-items-center" aria-hidden="true">{mark}</span>,
+                    false,
+                    `${ex.id}-${date.getDate()}`,
+                  );
                 })}
               </ul>
             </section>
           )}
 
-          {nextMonth.length > 0 && (
+          {later.length > 0 && (
             <section>
-              <h2 className="text-lg font-bold mb-2">Empiezan el próximo mes</h2>
+              <h2 className="text-lg font-bold mb-2">Más adelante</h2>
               <ul className="card divide-y divide-gray-100">
-                {nextMonth.map(ex => row(ex, `día ${ex.day}`, <span className="w-4 shrink-0" />))}
+                {later.map(({ ex, date }) => row(ex, `${date ? shortDateYear(date, now) : 'sin fecha'}${isMonthly(ex) ? '' : `, ${frequencyOf(ex)}`}`, <span className="w-4 shrink-0" />))}
               </ul>
             </section>
           )}

@@ -1,18 +1,21 @@
 import { create } from 'zustand';
 import { AppState, Balances, Transaction, TransactionType, TargetType, FixedExpense, SplitConfig } from './types';
 import { INITIAL_STATE } from './constants';
-import { Account, addBalances, earlyPaidExpense, fixedChargeId, floatingCharge, floatingFromCharge, getDelta, getDueCharges, initialLastPaid, isPaidEarly, monthKey, movementDelta, MovementFields, previousMonthKey, roundMoney, transferDelta } from './finance';
+import { Account, addBalances, earlyPaid, earlyPaidBy, fixedChargeId, floatingCharge, floatingFromCharge, getDelta, getDueCharges, keyBefore, keyPaid, lastPaidOnSave, movementDelta, MovementFields, nextOccurrence, roundMoney, transferDelta } from './finance';
 import { applyOps, emptyLedger, Ledger, LedgerOp, LedgerTransaction, ledgerFromState, stateFromLedger } from './ledger';
 import { Repo, SyncStatus } from './repo';
 import { generateId } from './utils';
+
+// Lo que se captura de un pago; el resto lo lleva la app
+export type FixedExpenseFields = Omit<FixedExpense, 'id' | 'lastPaidMonthYear'>;
 
 interface Actions {
   connect: (repo: Repo) => () => void;
   replaceState: (state: AppState) => void;
   addTransaction: (amount: number, type: TransactionType, target: TargetType, description: string, tags?: string[], date?: string) => void;
   addTransfer: (amount: number, from: Account, to: Account, description: string, date?: string) => void;
-  addFixedExpense: (name: string, value: number, day: number, target: TargetType, tags: string[], isFloating?: boolean) => void;
-  editFixedExpense: (id: string, name: string, value: number, day: number, target: TargetType, tags: string[], isFloating?: boolean) => void;
+  addFixedExpense: (fields: FixedExpenseFields) => void;
+  editFixedExpense: (id: string, fields: FixedExpenseFields) => void;
   deleteFixedExpense: (id: string) => void;
   processFloatingExpense: (id: string) => void;
   processFixedExpensesForToday: () => void;
@@ -103,29 +106,17 @@ export const useStore = create<StoreState>((set, get) => {
       commit([{ kind: 'putTx', tx }]);
     },
 
-    addFixedExpense: (name, value, day, target, tags, isFloating = false) => {
-      if (!(value > 0)) return;
-      // Si su día de este mes ya pasó, el primer cobro es el mes siguiente
-      const lastPaidMonthYear = isFloating ? '' : initialLastPaid(day, new Date());
-      const expense: FixedExpense = { id: generateId(), name, value, day, target, tags, lastPaidMonthYear, isFloating };
-      commit([{ kind: 'putFixed', expense }]);
+    addFixedExpense: (fields) => {
+      if (!(fields.value > 0)) return;
+      const lastPaidMonthYear = fields.isFloating ? '' : lastPaidOnSave(fields);
+      commit([{ kind: 'putFixed', expense: { id: generateId(), ...fields, lastPaidMonthYear } }]);
     },
 
-    editFixedExpense: (id, name, value, day, target, tags, isFloating = false) => {
-      if (!(value > 0)) return;
+    editFixedExpense: (id, fields) => {
       const ex = get().fixedExpenses.find(e => e.id === id);
-      if (!ex) return;
-      const now = new Date();
-      const currentMY = monthKey(now.getFullYear(), now.getMonth());
-      let lastPaidMonthYear = ex.lastPaidMonthYear;
-      if (ex.isFloating && !isFloating) {
-        // Un flotante convertido en fijo se programa como uno nuevo, sin meses atrasados
-        lastPaidMonthYear = initialLastPaid(day, now);
-      } else if (!isFloating && day !== ex.day && ex.lastPaidMonthYear !== currentMY && initialLastPaid(day, now) === currentMY) {
-        // Cambiar el día a uno que ya pasó (sin haberse cobrado este mes) lo pasa al mes siguiente
-        lastPaidMonthYear = currentMY;
-      }
-      commit([{ kind: 'putFixed', expense: { ...ex, name, value, day, target, tags, isFloating, lastPaidMonthYear } }]);
+      if (!ex || !(fields.value > 0)) return;
+      const lastPaidMonthYear = fields.isFloating ? ex.lastPaidMonthYear : lastPaidOnSave(fields, ex);
+      commit([{ kind: 'putFixed', expense: { id, ...fields, lastPaidMonthYear } }]);
     },
 
     deleteFixedExpense: (id) => commit([{ kind: 'deleteFixed', id }]),
@@ -153,58 +144,58 @@ export const useStore = create<StoreState>((set, get) => {
       const charges = getDueCharges(fixedExpenses, now);
       if (charges.length === 0) return;
 
-      const currentMY = monthKey(now.getFullYear(), now.getMonth());
       let balances: Balances = { ahorro: get().ahorro, personales: get().personales, negocio: get().negocio };
       const ops: LedgerOp[] = [];
-      const paidMonths: Record<string, string> = {};
+      const paidKeys: Record<string, string> = {};
       const baseOrder = Date.now();
 
       // Se aplican en orden cronológico para que cada balancesSnapshot sea consistente.
-      charges.forEach(({ expense: ex, year, month, date }, i) => {
-        const paidMY = monthKey(year, month);
+      charges.forEach((charge, i) => {
+        const { expense: ex, year, month, date } = charge;
+        const onTime = year === now.getFullYear() && month === now.getMonth();
         const applied = getDelta('gasto', ex.target, ex.value, splitConfig());
         balances = addBalances(balances, applied);
         ops.push({
           kind: 'putTx',
           tx: newTx({
-            // id fijo por gasto y mes: el mismo cargo nunca se registra dos veces
-            id: fixedChargeId(ex.id, year, month),
+            // id fijo por cobro: el mismo cargo nunca se registra dos veces
+            id: fixedChargeId(ex.id, charge),
             date: date.toISOString(),
             type: 'gasto',
             value: ex.value,
             target: ex.target,
             tags: ex.tags && ex.tags.length > 0 ? ex.tags : ['gasto_fijo'],
-            description: paidMY === currentMY ? `[FIJO] ${ex.name}` : `[FIJO] ${ex.name} (atrasado ${month + 1}/${year})`,
+            description: onTime ? `[FIJO] ${ex.name}` : `[FIJO] ${ex.name} (atrasado ${month + 1}/${year})`,
             applied,
           }, balances, baseOrder + i),
         });
-        paidMonths[ex.id] = paidMY;
+        paidKeys[ex.id] = keyPaid(charge);
       });
 
       fixedExpenses.forEach(ex => {
-        if (paidMonths[ex.id]) ops.push({ kind: 'putFixed', expense: { ...ex, lastPaidMonthYear: paidMonths[ex.id] } });
+        if (paidKeys[ex.id]) ops.push({ kind: 'putFixed', expense: { ...ex, lastPaidMonthYear: paidKeys[ex.id] } });
       });
       commit(ops);
     },
 
-    // Paga hoy un gasto programado. Los fijos quedan marcados como pagados este mes y no se
-    // vuelven a cobrar en su fecha; los flotantes se ejecutan como siempre.
+    // Paga hoy un gasto programado. Los fijos quedan marcados como pagados y ese cobro no se
+    // repite en su fecha; los flotantes se ejecutan como siempre.
     payFixedExpenseNow: (id) => {
       const target = get().fixedExpenses.find(e => e.id === id);
       if (!target) return;
       if (target.isFloating) { get().processFloatingExpense(id); return; }
 
-      // Primero se cobra lo que ya venció (meses atrasados incluidos)
+      // Primero se cobra lo que ya venció (atrasados incluidos)
       get().processFixedExpensesForToday();
       const ex = get().fixedExpenses.find(e => e.id === id);
       const now = new Date();
-      const year = now.getFullYear();
-      const month = now.getMonth();
-      if (!ex || ex.lastPaidMonthYear === monthKey(year, month)) return; // ya pagado este mes
+      const next = ex && nextOccurrence(ex, now);
+      // Solo se adelanta lo de este mes; si ya se pagó, no hay nada que hacer
+      if (!next || next.month !== now.getMonth() || next.year !== now.getFullYear()) return;
 
       const applied = getDelta('gasto', ex.target, ex.value, splitConfig());
       const tx = newTx({
-        id: fixedChargeId(ex.id, year, month),
+        id: fixedChargeId(ex.id, next),
         date: now.toISOString(),
         type: 'gasto',
         value: ex.value,
@@ -213,17 +204,17 @@ export const useStore = create<StoreState>((set, get) => {
         description: `[FIJO] ${ex.name} (adelantado)`,
         applied,
       }, addBalances(get(), applied));
-      commit([{ kind: 'putTx', tx }, { kind: 'putFixed', expense: { ...ex, lastPaidMonthYear: monthKey(year, month) } }]);
+      commit([{ kind: 'putTx', tx }, { kind: 'putFixed', expense: { ...ex, lastPaidMonthYear: keyPaid(next) } }]);
     },
 
     // Desmarca un pago adelantado (solo antes de su fecha): vuelve a quedar pendiente
     unpayFixedExpense: (id) => {
       const ex = get().fixedExpenses.find(e => e.id === id);
-      const now = new Date();
-      if (!ex || !isPaidEarly(ex, now)) return;
+      const early = ex && earlyPaid(ex, get().history);
+      if (!early) return;
       commit([
-        { kind: 'deleteTx', id: fixedChargeId(ex.id, now.getFullYear(), now.getMonth()) },
-        { kind: 'putFixed', expense: { ...ex, lastPaidMonthYear: previousMonthKey(now) } },
+        { kind: 'deleteTx', id: fixedChargeId(ex.id, early) },
+        { kind: 'putFixed', expense: { ...ex, lastPaidMonthYear: keyBefore(early) } },
       ]);
     },
 
@@ -249,8 +240,8 @@ export const useStore = create<StoreState>((set, get) => {
       const floating = floatingFromCharge(tx);
       if (floating && !get().fixedExpenses.some(e => e.id === floating.id)) ops.push({ kind: 'putFixed', expense: floating });
       // Si era el pago adelantado de un gasto fijo cuya fecha aún no llega, vuelve a quedar pendiente
-      const early = earlyPaidExpense(tx, get().fixedExpenses);
-      if (early) ops.push({ kind: 'putFixed', expense: { ...early, lastPaidMonthYear: previousMonthKey(new Date()) } });
+      const early = earlyPaidBy(tx, get().fixedExpenses);
+      if (early) ops.push({ kind: 'putFixed', expense: { ...early.expense, lastPaidMonthYear: keyBefore(early.occurrence) } });
       commit(ops);
     },
 

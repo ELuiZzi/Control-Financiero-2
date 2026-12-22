@@ -2,10 +2,10 @@ import React, { useState, useEffect, useRef } from 'react';
 import { AppState, FixedExpense, Snapshot, Transaction } from './types';
 import { INITIAL_STATE } from './constants';
 import { DB } from './db';
-import { useStore } from './store';
+import { FixedExpenseFields, useStore } from './store';
 import { normalizeState, NormalizeResult } from './normalize';
 import { generateId } from './utils';
-import { earlyPaidExpense, expenseAccount, floatingFromCharge, PendingCharge } from './finance';
+import { earlyPaid, earlyPaidBy, expenseAccount, floatingFromCharge, PendingCharge } from './finance';
 import { ACCOUNTS, dayValue, money, shortDate, TYPE_LABEL } from './format';
 import { emptyLedger, Ledger, LedgerOp, ledgerFromState } from './ledger';
 import { LocalRepo } from './repo';
@@ -14,7 +14,7 @@ import type { CloudUser } from './cloud';
 import { MovementValues, TransactionForm } from './components/TransactionForm';
 import { HomePage } from './components/HomePage';
 import { PaymentsPage } from './components/PaymentsPage';
-import { PaymentForm, PaymentValues } from './components/PaymentForm';
+import { PaymentForm } from './components/PaymentForm';
 import { MovementsPage } from './components/MovementsPage';
 import { movementAccounts, movementOrigin, movementTitle } from './components/MovementRow';
 import { MorePage } from './components/MorePage';
@@ -269,9 +269,9 @@ function MainApp({ onSignOut }: { onSignOut?: (pendingWrites: boolean) => void }
   // Qué pasa con el pago programado al quitar su cargo
   const removalNote = (tx: Transaction) => {
     if (floatingFromCharge(tx)) return '\n\nEl pago flotante vuelve a tu lista de pagos.';
-    const early = earlyPaidExpense(tx, useStore.getState().fixedExpenses);
-    if (early) return `\n\nVuelve a quedar pendiente para el día ${early.day}.`;
-    return movementOrigin(tx) === 'Fijo' ? '\n\nEse mes no se volverá a cobrar; el pago sigue programado para los siguientes.' : '';
+    const early = earlyPaidBy(tx, useStore.getState().fixedExpenses);
+    if (early) return `\n\nVuelve a quedar pendiente para el día ${early.occurrence.date.getDate()}.`;
+    return movementOrigin(tx) === 'Fijo' ? '\n\nEse pago no se volverá a cobrar; los siguientes siguen programados.' : '';
   };
 
   const removeMovement = async (tx: Transaction, title: string, confirmLabel: string, done: string) => {
@@ -316,19 +316,21 @@ function MainApp({ onSignOut }: { onSignOut?: (pendingWrites: boolean) => void }
   };
 
   const unpay = async (expense: FixedExpense) => {
+    const early = earlyPaid(expense, history);
+    if (!early) return;
     const ok = await confirmDialog({
       title: `¿Desmarcar el pago de "${expense.name}"?`,
-      message: `Regresan ${money(expense.value)} al saldo y vuelve a quedar pendiente para el día ${expense.day}.`,
+      message: `Regresan ${money(expense.value)} al saldo y vuelve a quedar pendiente para el día ${early.date.getDate()}.`,
       confirmLabel: 'Desmarcar',
     });
     if (ok) store.unpayFixedExpense(expense.id);
   };
 
-  const savePayment = ({ name, value, day, target, tags, isFloating }: PaymentValues, expense?: FixedExpense) => {
-    if (expense) store.editFixedExpense(expense.id, name, value, day, target, tags, isFloating);
-    else store.addFixedExpense(name, value, day, target, tags, isFloating);
+  const savePayment = (values: FixedExpenseFields, expense?: FixedExpense) => {
+    if (expense) store.editFixedExpense(expense.id, values);
+    else store.addFixedExpense(values);
     closeSheet();
-    showToast(expense ? 'Cambios guardados' : `${name} programado`);
+    showToast(expense ? 'Cambios guardados' : `${values.name} programado`);
   };
 
   const deletePayment = async (expense: FixedExpense) => {

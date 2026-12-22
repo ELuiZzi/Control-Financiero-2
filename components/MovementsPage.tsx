@@ -1,14 +1,15 @@
 import React, { useMemo, useState } from 'react';
 import { Transaction } from '../types';
 import { daysInMonth, roundMoney } from '../finance';
-import { dayTitle, money, newestFirst, time } from '../format';
+import { dayTitle, money, MONTHS, newestFirst, time } from '../format';
 import { movementAccounts, MovementRow, movementOrigin } from './MovementRow';
+import { MonthsChart } from './MonthsChart';
 import { EmptyState, PageHeader } from './ui';
 import { IconChevronLeft, IconChevronRight } from './Icons';
 
-const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const PAGE = 40;
 const SWIPE_PX = 50;
+const CHART_MONTHS = 6;
 
 const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
@@ -70,6 +71,26 @@ export const MovementsPage: React.FC<{ history: Transaction[]; onUndo: () => voi
   const canCompare = previous.expense > 0;
   const previousDay = Math.min(today, daysInMonth(year, month - 1));
   const previousName = `${isCurrent ? `al ${previousDay} de` : 'en'} ${MONTHS[(month + 11) % 12].toLowerCase()}`;
+
+  // Totales por mes de todo el historial, para la gráfica
+  const totals = useMemo(() => {
+    const map = new Map<number, { income: number; expense: number }>();
+    history.forEach(t => {
+      if (t.type === 'traspaso') return;
+      const d = new Date(t.date);
+      const p = d.getFullYear() * 12 + d.getMonth();
+      const m = map.get(p) ?? { income: 0, expense: 0 };
+      m[t.type === 'ingreso' ? 'income' : 'expense'] += t.value;
+      map.set(p, m);
+    });
+    return map;
+  }, [history]);
+  // Bloques fijos de seis meses que terminan en el actual: la gráfica no se mueve al elegir uno
+  const lastShown = current - Math.floor((current - period) / CHART_MONTHS) * CHART_MONTHS;
+  const chart = Array.from({ length: CHART_MONTHS }, (_, i) => {
+    const p = lastShown - CHART_MONTHS + 1 + i;
+    return { period: p, income: roundMoney(totals.get(p)?.income ?? 0), expense: roundMoney(totals.get(p)?.expense ?? 0) };
+  });
 
   // Buscando se revisa todo el historial; si no, solo el mes elegido
   const found = (searching ? history.filter(t => { const text = searchable(t); return words.every(w => text.includes(w)); }) : inMonth)
@@ -138,6 +159,8 @@ export const MovementsPage: React.FC<{ history: Transaction[]; onUndo: () => voi
                 : <>Gastaste <Change amount={roundMoney(stats.expense - previous.expense)} /> que {previousName} <span className="num">({money(previous.expense)})</span>.</>}
             </p>
           )}
+
+          {totals.size > 1 && <MonthsChart months={chart} selected={period} onSelect={go} />}
 
           {stats.tags.length > 0 && (
             <details className="group mt-3 border-t border-gray-200">

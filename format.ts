@@ -11,6 +11,12 @@ export const parseAmount = (text: string) => parseFloat(text.replace(/[^0-9.-]+/
 
 export const shortDate = (d: Date) => d.toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' });
 
+// Con el año solo si no es el actual
+export const shortDateYear = (d: Date, now = new Date()) =>
+  d.getFullYear() === now.getFullYear() ? shortDate(d) : `${shortDate(d)} ${d.getFullYear()}`;
+
+export const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+
 export const longDate = (d: Date) => d.toLocaleDateString(LOCALE, { day: 'numeric', month: 'long', year: 'numeric' });
 
 export const time = (d: Date) => d.toLocaleTimeString(LOCALE, { hour: 'numeric', minute: '2-digit' });

@@ -92,12 +92,13 @@ export const HomePage: React.FC<HomePageProps> = ({ state, sync, onPay, onShowMo
               <div className="px-2 pb-2">
               <ul className="bg-black/20 rounded-xl">
                 {charges.map(c => (
-                  <li key={c.expense.id} className="flex items-center gap-1 pr-3">
+                  <li key={`${c.expense.id}-${c.dueDate?.getDate()}`} className="flex items-center gap-1 pr-3">
                     <button
                       type="button"
                       onClick={() => onPay(c)}
+                      disabled={!c.payable}
                       aria-label={`Marcar ${c.expense.name} como pagado`}
-                      className="group/check shrink-0 w-12 h-12 grid place-items-center"
+                      className="group/check shrink-0 w-12 h-12 grid place-items-center disabled:opacity-40 disabled:pointer-events-none"
                     >
                       <span className="w-6 h-6 rounded-full border-2 border-white/80 grid place-items-center group-hover/check:bg-white/20 group-active/check:bg-white/40">
                         <IconCheck className="w-3.5 h-3.5 opacity-0 group-hover/check:opacity-100" />
