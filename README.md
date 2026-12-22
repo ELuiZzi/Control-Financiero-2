@@ -8,7 +8,9 @@ PWA de control financiero personal y de negocio. Sin configuración, todo se gua
 - Ingresos con reparto automático configurable para productos y servicios (se reparte en centavos exactos).
 - Traspasos entre cuentas, que no cuentan como ingreso ni gasto.
 - Gastos fijos mensuales, que se cobran solos (incluidos los meses atrasados), y gastos flotantes, que se pagan a mano.
-- Resumen mensual, auditoría por etiquetas e historial con opción de deshacer.
+- Resumen mensual, auditoría por etiquetas e historial con búsqueda, edición y opción de deshacer.
+- Comparación del gasto con el mes anterior.
+- Modo oscuro según la configuración del dispositivo.
 - Respaldos en archivo JSON y puntos de restauración dentro del navegador.
 - Funciona sin conexión una vez cargada (service worker solo en producción).
 - Opcional: respaldo en la nube y sincronización entre dispositivos con Firebase (inicio de sesión con Google).

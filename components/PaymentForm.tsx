@@ -96,14 +96,14 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({ expense, onSave, onDel
             </div>
           )}
         </div>
-        {hint && <p className="mt-2 text-sm font-medium text-blue-800">{hint}</p>}
+        {hint && <p className="mt-2 text-sm font-medium text-link">{hint}</p>}
       </div>
 
       <fieldset>
         <legend className="label">¿De dónde sale?</legend>
         <div className="grid grid-cols-3 gap-2">
           {ACCOUNT_ORDER.map(a => (
-            <button key={a} type="button" aria-pressed={target === a} onClick={() => setTarget(a)} className={`min-h-[48px] px-2 rounded-xl border text-[15px] font-semibold flex items-center justify-center gap-1.5 transition-colors ${target === a ? `${ACCOUNTS[a].selected} ring-1 ring-current` : 'border-gray-300 bg-white text-gray-800'}`}>
+            <button key={a} type="button" aria-pressed={target === a} onClick={() => setTarget(a)} className={`min-h-[48px] px-2 rounded-xl border text-[15px] font-semibold flex items-center justify-center gap-1.5 transition-colors ${target === a ? `${ACCOUNTS[a].selected} ring-1 ring-current` : 'border-gray-300 bg-surface text-gray-800'}`}>
               <AccountDot account={a} />{ACCOUNTS[a].label}
             </button>
           ))}
@@ -115,7 +115,7 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({ expense, onSave, onDel
         <input id="pay-tags" type="text" autoCapitalize="none" value={tags} onChange={e => setTags(e.target.value)} placeholder="renta, local" className="field" />
       </div>
 
-      {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}
+      {error && <p role="alert" className="text-sm font-medium text-negative">{error}</p>}
 
       <div className="space-y-2">
         <button type="submit" disabled={!name || !amount} className="btn-primary w-full">{expense ? 'Guardar cambios' : 'Programar pago'}</button>

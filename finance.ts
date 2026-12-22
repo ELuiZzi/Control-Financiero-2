@@ -58,6 +58,24 @@ export const getDelta = (type: TransactionType, target: TargetType, value: numbe
 
 export type Account = keyof Balances;
 
+export const isSplitTarget = (target: TargetType) => target.startsWith('auto');
+
+// Datos de un movimiento que se pueden corregir después de registrarlo
+export type MovementFields = Pick<Transaction, 'type' | 'value' | 'target' | 'source'>;
+
+// Efecto de un movimiento sobre cada cuenta. Al corregir el monto de un ingreso repartido
+// ('previous') se conservan las proporciones con las que se repartió, no las actuales.
+export const movementDelta = ({ type, value, target, source }: MovementFields, splitConfig: AppState['splitConfig'], previous?: Transaction): Balances => {
+  if (type === 'traspaso') return transferDelta(source!, expenseAccount(target), value);
+  const old = previous?.applied;
+  const service = (t: TargetType) => t === 'auto_servicio';
+  if (old && type === 'ingreso' && previous.type === 'ingreso' && isSplitTarget(target) && isSplitTarget(previous.target)
+    && service(target) === service(previous.target) && ACCOUNTS.every(a => old[a] >= 0) && ACCOUNTS.some(a => old[a] > 0)) {
+    return value === previous.value ? old : splitAmount(value, old);
+  }
+  return getDelta(type, target, value, splitConfig);
+};
+
 // Pasar dinero de una cuenta a otra: el total no cambia
 export const transferDelta = (from: Account, to: Account, value: number): Balances =>
   from === to ? { ...ZERO_BALANCES } : { ...ZERO_BALANCES, [from]: -value, [to]: value };
@@ -170,6 +188,10 @@ export const isPaidEarly = (expense: FixedExpense, now: Date = new Date()): bool
     && expense.lastPaidMonthYear === monthKey(year, month)
     && effectiveDueDay(expense.day, year, month) > now.getDate();
 };
+
+// Gasto fijo que este movimiento pagó por adelantado este mes, si su fecha aún no llega
+export const earlyPaidExpense = (tx: Transaction, expenses: FixedExpense[], now: Date = new Date()): FixedExpense | undefined =>
+  expenses.find(e => isPaidEarly(e, now) && tx.id === fixedChargeId(e.id, now.getFullYear(), now.getMonth()));
 
 // Pagos aún por descontar este mes: los flotantes siempre, y los fijos cuya fecha de este
 // mes no ha llegado (los ya vencidos se cobran solos y quedan en el historial).

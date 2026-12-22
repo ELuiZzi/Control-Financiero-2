@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Transaction } from '../types';
+import { daysInMonth, roundMoney } from '../finance';
 import { dayTitle, money, time } from '../format';
 import { movementAccounts, MovementRow, movementOrigin } from './MovementRow';
 import { EmptyState, PageHeader } from './ui';
@@ -14,7 +15,29 @@ const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\
 const searchable = (t: Transaction) =>
   plain([t.description, ...(t.tags || []), movementAccounts(t), movementOrigin(t), t.type, t.value.toFixed(2)].filter(Boolean).join(' '));
 
-export const MovementsPage: React.FC<{ history: Transaction[]; onUndo: () => void }> = ({ history, onUndo }) => {
+const ofMonth = (history: Transaction[], period: number, untilDay = 31) => history.filter(t => {
+  const d = new Date(t.date);
+  return d.getFullYear() * 12 + d.getMonth() === period && d.getDate() <= untilDay;
+});
+
+const summarize = (txs: Transaction[]) => {
+  let income = 0, expense = 0;
+  const byTag = new Map<string, number>();
+  txs.forEach(t => {
+    if (t.type === 'traspaso') return; // cambia de cuenta, no entra ni sale
+    if (t.type === 'ingreso') { income += t.value; return; }
+    expense += t.value;
+    const tags = t.tags?.length ? t.tags.map(tag => tag.trim().toLowerCase()) : ['sin etiqueta'];
+    tags.forEach(tag => byTag.set(tag, (byTag.get(tag) || 0) + t.value));
+  });
+  return { income: roundMoney(income), expense: roundMoney(expense), byTag };
+};
+
+// "$120.00 más" en rojo o "$80.00 menos" en verde
+const Change: React.FC<{ amount: number }> = ({ amount }) =>
+  amount === 0 ? <>igual</> : <span className={`num font-semibold ${amount > 0 ? 'text-negative' : 'text-positive'}`}>{money(Math.abs(amount))} {amount > 0 ? 'más' : 'menos'}</span>;
+
+export const MovementsPage: React.FC<{ history: Transaction[]; onUndo: () => void; onSelect: (tx: Transaction) => void }> = ({ history, onUndo, onSelect }) => {
   const now = new Date();
   const [period, setPeriod] = useState(now.getFullYear() * 12 + now.getMonth()); // meses desde el año 0
   const [query, setQuery] = useState('');
@@ -34,23 +57,19 @@ export const MovementsPage: React.FC<{ history: Transaction[]; onUndo: () => voi
     return [...set].sort((a, b) => b - a);
   }, [history, year]);
 
-  const inMonth = useMemo(() => history.filter(t => {
-    const d = new Date(t.date);
-    return d.getMonth() === month && d.getFullYear() === year;
-  }), [history, month, year]);
-
+  const inMonth = useMemo(() => ofMonth(history, period), [history, period]);
   const stats = useMemo(() => {
-    let income = 0, expense = 0;
-    const byTag = new Map<string, number>();
-    inMonth.forEach(t => {
-      if (t.type === 'traspaso') return; // cambia de cuenta, no entra ni sale
-      if (t.type === 'ingreso') { income += t.value; return; }
-      expense += t.value;
-      const tags = t.tags?.length ? t.tags.map(tag => tag.trim().toLowerCase()) : ['sin etiqueta'];
-      tags.forEach(tag => byTag.set(tag, (byTag.get(tag) || 0) + t.value));
-    });
-    return { income, expense, net: income - expense, tags: [...byTag.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6) };
+    const { income, expense, byTag } = summarize(inMonth);
+    return { income, expense, net: roundMoney(income - expense), tags: [...byTag.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6) };
   }, [inMonth]);
+
+  // El mes en curso se compara con el anterior hasta el mismo día; los meses cerrados, completos
+  const today = now.getDate();
+  const isCurrent = period === current;
+  const previous = useMemo(() => summarize(ofMonth(history, period - 1, isCurrent ? today : 31)), [history, period, isCurrent, today]);
+  const canCompare = previous.expense > 0;
+  const previousDay = Math.min(today, daysInMonth(year, month - 1));
+  const previousName = `${isCurrent ? `al ${previousDay} de` : 'en'} ${MONTHS[(month + 11) % 12].toLowerCase()}`;
 
   // Buscando se revisa todo el historial; si no, solo el mes elegido
   const found = (searching ? history.filter(t => { const text = searchable(t); return words.every(w => text.includes(w)); }) : inMonth)
@@ -69,7 +88,7 @@ export const MovementsPage: React.FC<{ history: Transaction[]; onUndo: () => voi
     <>
       <PageHeader title="Movimientos">
         {history.length > 0 && (
-          <button type="button" onClick={onUndo} className="min-h-[44px] px-2 -mr-2 text-sm font-semibold text-red-700">Deshacer último</button>
+          <button type="button" onClick={onUndo} className="min-h-[44px] px-2 -mr-2 text-sm font-semibold text-negative">Deshacer último</button>
         )}
       </PageHeader>
 
@@ -104,13 +123,21 @@ export const MovementsPage: React.FC<{ history: Transaction[]; onUndo: () => voi
           </div>
 
           <dl className="num mt-1 space-y-1.5 text-[15px]">
-            <div className="flex justify-between"><dt className="text-gray-600">Ingresos</dt><dd className="font-semibold text-emerald-700">+{money(stats.income)}</dd></div>
+            <div className="flex justify-between"><dt className="text-gray-600">Ingresos</dt><dd className="font-semibold text-positive">+{money(stats.income)}</dd></div>
             <div className="flex justify-between"><dt className="text-gray-600">Gastos</dt><dd className="font-semibold">−{money(stats.expense)}</dd></div>
             <div className="flex justify-between items-baseline pt-2 border-t border-gray-200">
               <dt className="font-semibold">Neto del mes</dt>
-              <dd className={`text-xl font-bold ${stats.net < 0 ? 'text-red-700' : ''}`}>{money(stats.net)}</dd>
+              <dd className={`text-xl font-bold ${stats.net < 0 ? 'text-negative' : ''}`}>{money(stats.net)}</dd>
             </div>
           </dl>
+
+          {canCompare && (
+            <p className="mt-3 pt-3 border-t border-gray-200 text-sm text-gray-600">
+              {stats.expense === previous.expense
+                ? `Llevas el mismo gasto que ${previousName}.`
+                : <>Gastaste <Change amount={roundMoney(stats.expense - previous.expense)} /> que {previousName} <span className="num">({money(previous.expense)})</span>.</>}
+            </p>
+          )}
 
           {stats.tags.length > 0 && (
             <details className="group mt-3 border-t border-gray-200">
@@ -124,6 +151,13 @@ export const MovementsPage: React.FC<{ history: Transaction[]; onUndo: () => voi
                       <span className="min-w-0 break-words">{tag.replace(/_/g, ' ')}</span>
                       <span className="num font-semibold">{money(amount)}</span>
                     </div>
+                    {canCompare && (
+                      <p className="-mt-1 mb-1 text-[13px] text-gray-600">
+                        {previous.byTag.has(tag)
+                          ? <><Change amount={roundMoney(amount - previous.byTag.get(tag)!)} /> que {previousName}</>
+                          : `Sin gasto ${previousName}`}
+                      </p>
+                    )}
                     <div className="h-2 bg-gray-100 rounded-full overflow-hidden" aria-hidden="true">
                       <div className={`h-full rounded-full ${tag === 'sin etiqueta' ? 'bg-gray-400' : 'bg-gray-800'}`} style={{ width: `${Math.round((amount / stats.expense) * 100)}%` }} />
                     </div>
@@ -146,7 +180,7 @@ export const MovementsPage: React.FC<{ history: Transaction[]; onUndo: () => voi
             <section key={title}>
               <h2 className="text-sm font-semibold text-gray-600 mb-2">{title}</h2>
               <ul className="card divide-y divide-gray-100">
-                {items.map(t => <MovementRow key={t.id} tx={t} detail={time(new Date(t.date))} />)}
+                {items.map(t => <MovementRow key={t.id} tx={t} detail={time(new Date(t.date))} onSelect={onSelect} />)}
               </ul>
             </section>
           ))}

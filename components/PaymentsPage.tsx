@@ -62,7 +62,7 @@ export const PaymentsPage: React.FC<PaymentsPageProps> = ({ expenses, history, o
             </span>
             <span className="flex items-center gap-1.5 text-[13px] text-gray-600">
               <AccountDot account={account} />
-              <span>{ACCOUNTS[account].label} · <span className={urgent ? 'font-semibold text-red-700' : ''}>{detail}</span></span>
+              <span>{ACCOUNTS[account].label} · <span className={urgent ? 'font-semibold text-negative' : ''}>{detail}</span></span>
             </span>
           </span>
           <IconChevronRight className="w-4 h-4 text-gray-400 shrink-0" />

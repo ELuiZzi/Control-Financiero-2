@@ -1,22 +1,22 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { AppState, FixedExpense, Snapshot, TargetType, TransactionType } from './types';
+import { AppState, FixedExpense, Snapshot, Transaction } from './types';
 import { INITIAL_STATE } from './constants';
 import { DB } from './db';
 import { useStore } from './store';
 import { normalizeState, NormalizeResult } from './normalize';
 import { generateId } from './utils';
-import { Account, floatingFromCharge, PendingCharge } from './finance';
+import { earlyPaidExpense, expenseAccount, floatingFromCharge, PendingCharge } from './finance';
 import { ACCOUNTS, money, shortDate, TYPE_LABEL } from './format';
 import { emptyLedger, Ledger, LedgerOp, ledgerFromState } from './ledger';
 import { LocalRepo } from './repo';
 import { isCloudConfigured } from './cloudConfig';
 import type { CloudUser } from './cloud';
-import { TransactionForm } from './components/TransactionForm';
+import { MovementValues, TransactionForm } from './components/TransactionForm';
 import { HomePage } from './components/HomePage';
 import { PaymentsPage } from './components/PaymentsPage';
 import { PaymentForm, PaymentValues } from './components/PaymentForm';
 import { MovementsPage } from './components/MovementsPage';
-import { movementAccounts, movementTitle } from './components/MovementRow';
+import { movementAccounts, movementOrigin, movementTitle } from './components/MovementRow';
 import { MorePage } from './components/MorePage';
 import { SplitForm } from './components/SplitForm';
 import { BottomNav, Tab } from './components/BottomNav';
@@ -194,7 +194,7 @@ function CloudApp() {
   return <MainApp onSignOut={signOut} />;
 }
 
-type OpenSheet = { kind: 'registrar' } | { kind: 'pago'; expense?: FixedExpense } | { kind: 'reparto' };
+type OpenSheet = { kind: 'registrar' } | { kind: 'movimiento'; tx: Transaction } | { kind: 'pago'; expense?: FixedExpense } | { kind: 'reparto' };
 
 const TABS: Tab[] = ['inicio', 'pagos', 'movimientos', 'mas'];
 const tabFromHistory = (): Tab => TABS.find(t => t === window.history.state?.tab) ?? 'inicio';
@@ -234,6 +234,7 @@ function MainApp({ onSignOut }: { onSignOut?: (pendingWrites: boolean) => void }
   const [tab, goTo] = useTab();
   const [sheet, setSheet] = useState<OpenSheet | null>(null);
   const closeSheet = () => setSheet(null);
+  const openMovement = (tx: Transaction) => setSheet({ kind: 'movimiento', tx });
 
   // Los puntos de restauración se guardan solo en este dispositivo
   useEffect(() => {
@@ -256,49 +257,48 @@ function MainApp({ onSignOut }: { onSignOut?: (pendingWrites: boolean) => void }
     };
   }, [fixedExpenses, processFixedExpensesForToday]);
 
-  // Ofrece deshacer lo recién registrado. Si mientras tanto entró otro movimiento
-  // (un cargo fijo, otro dispositivo) no se deshace nada, para no quitar el equivocado
+  // Ofrece deshacer lo recién registrado
   const toastWithUndo = (message: string) => {
     const id = useStore.getState().history[0]?.id;
-    showToast(message, {
+    showToast(message, id ? {
       label: 'Deshacer',
-      run: () => {
-        if (useStore.getState().history[0]?.id !== id) {
-          showToast('Ya hay un movimiento más reciente. Revísalo en Movimientos.');
-          return;
-        }
-        store.undoLastTransaction();
-        showToast('Movimiento deshecho');
-      },
-    });
+      run: () => { store.removeTransaction(id); showToast('Movimiento deshecho'); },
+    } : undefined);
   };
 
-  const addTransaction = (amount: number, type: TransactionType, target: TargetType, description: string, tags: string[]) => {
-    store.addTransaction(amount, type, target, description, tags);
-    closeSheet();
-    toastWithUndo(`${TYPE_LABEL[type]} de ${money(amount)} registrado`);
+  // Qué pasa con el pago programado al quitar su cargo
+  const removalNote = (tx: Transaction) => {
+    if (floatingFromCharge(tx)) return '\n\nEl pago flotante vuelve a tu lista de pagos.';
+    const early = earlyPaidExpense(tx, useStore.getState().fixedExpenses);
+    if (early) return `\n\nVuelve a quedar pendiente para el día ${early.day}.`;
+    return movementOrigin(tx) === 'Fijo' ? '\n\nEse mes no se volverá a cobrar; el pago sigue programado para los siguientes.' : '';
   };
 
-  const addTransfer = (amount: number, from: Account, to: Account, description: string) => {
-    store.addTransfer(amount, from, to, description);
-    closeSheet();
-    toastWithUndo(`${money(amount)} pasaron de ${ACCOUNTS[from].label} a ${ACCOUNTS[to].label}`);
-  };
-
-  const undoLast = async () => {
-    const last = useStore.getState().history[0];
-    if (!last) return;
+  const removeMovement = async (tx: Transaction, title: string, confirmLabel: string, done: string) => {
     const ok = await confirmDialog({
-      title: '¿Deshacer el último movimiento?',
-      message: `${last.type === 'traspaso' ? movementAccounts(last) : `${TYPE_LABEL[last.type]}: ${movementTitle(last)}`}, ${money(last.value)}. Se quita del historial y los saldos se corrigen.`
-        + (floatingFromCharge(last) ? '\n\nEl pago flotante vuelve a tu lista de pagos.' : ''),
-      confirmLabel: 'Deshacer',
+      title,
+      message: `${tx.type === 'traspaso' ? movementAccounts(tx) : `${TYPE_LABEL[tx.type]}: ${movementTitle(tx)}`}, ${money(tx.value)}. Se quita del historial y los saldos se corrigen.${removalNote(tx)}`,
+      confirmLabel,
       danger: true,
     });
     if (!ok) return;
-    if (useStore.getState().history[0]?.id !== last.id) { showToast('Ya hay un movimiento más reciente. Inténtalo de nuevo.'); return; }
-    store.undoLastTransaction();
-    showToast('Movimiento deshecho');
+    store.removeTransaction(tx.id);
+    closeSheet();
+    showToast(done);
+  };
+
+  const undoLast = () => {
+    const last = useStore.getState().history[0];
+    if (last) removeMovement(last, '¿Deshacer el último movimiento?', 'Deshacer', 'Movimiento deshecho');
+  };
+
+  const addMovement = ({ type, value, target, source, description, tags }: MovementValues) => {
+    if (type === 'traspaso') store.addTransfer(value, source!, expenseAccount(target), description);
+    else store.addTransaction(value, type, target, description, tags);
+    closeSheet();
+    toastWithUndo(type === 'traspaso'
+      ? `${money(value)} pasaron de ${ACCOUNTS[source!].label} a ${ACCOUNTS[expenseAccount(target)].label}`
+      : `${TYPE_LABEL[type]} de ${money(value)} registrado`);
   };
 
   const pay = async ({ expense, account, dueDate }: PendingCharge) => {
@@ -376,9 +376,9 @@ function MainApp({ onSignOut }: { onSignOut?: (pendingWrites: boolean) => void }
     <>
       <main className="max-w-md mx-auto px-4 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-[calc(9.5rem+env(safe-area-inset-bottom))]">
         {tab !== 'mas' && sync?.error && (
-          <p role="alert" className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-800">{sync.error}</p>
+          <p role="alert" className="mb-4 p-3 rounded-xl bg-negative/10 border border-negative/30 text-sm text-negative">{sync.error}</p>
         )}
-        {tab === 'inicio' && <HomePage state={state} sync={sync} onPay={pay} onShowMovements={() => goTo('movimientos')} />}
+        {tab === 'inicio' && <HomePage state={state} sync={sync} onPay={pay} onShowMovements={() => goTo('movimientos')} onSelect={openMovement} />}
         {tab === 'pagos' && (
           <PaymentsPage
             expenses={fixedExpenses}
@@ -389,7 +389,7 @@ function MainApp({ onSignOut }: { onSignOut?: (pendingWrites: boolean) => void }
             onNew={() => setSheet({ kind: 'pago' })}
           />
         )}
-        {tab === 'movimientos' && <MovementsPage history={history} onUndo={undoLast} />}
+        {tab === 'movimientos' && <MovementsPage history={history} onUndo={undoLast} onSelect={openMovement} />}
         {tab === 'mas' && (
           <MorePage
             state={state}
@@ -411,7 +411,19 @@ function MainApp({ onSignOut }: { onSignOut?: (pendingWrites: boolean) => void }
 
       {sheet?.kind === 'registrar' && (
         <Sheet title="Registrar" onClose={closeSheet}>
-          <TransactionForm onAdd={addTransaction} onTransfer={addTransfer} history={history} balances={state} splitConfig={splitConfig} />
+          <TransactionForm onSave={addMovement} history={history} balances={state} splitConfig={splitConfig} />
+        </Sheet>
+      )}
+      {sheet?.kind === 'movimiento' && (
+        <Sheet title="Editar movimiento" onClose={closeSheet}>
+          <TransactionForm
+            tx={sheet.tx}
+            onSave={values => { store.updateTransaction(sheet.tx.id, values); closeSheet(); showToast('Cambios guardados'); }}
+            onDelete={() => removeMovement(sheet.tx, '¿Eliminar este movimiento?', 'Eliminar', 'Movimiento eliminado')}
+            history={history}
+            balances={state}
+            splitConfig={splitConfig}
+          />
         </Sheet>
       )}
       {sheet?.kind === 'pago' && (

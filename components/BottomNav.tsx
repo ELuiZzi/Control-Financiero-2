@@ -18,10 +18,10 @@ export const BottomNav: React.FC<{ tab: Tab; onChange: (tab: Tab) => void; onAdd
     </button>
   );
   return (
-    <nav aria-label="Secciones" className="fixed inset-x-0 bottom-0 z-30 bg-white border-t border-gray-200 pb-[env(safe-area-inset-bottom)]">
+    <nav aria-label="Secciones" className="fixed inset-x-0 bottom-0 z-30 bg-surface border-t border-gray-200 pb-[env(safe-area-inset-bottom)]">
       <div className="max-w-md mx-auto grid grid-cols-5 max-[359px]:grid-cols-[1fr_1fr_3.75rem_1.4fr_1fr] items-center">
         {TABS.slice(0, 2).map(item)}
-        <button type="button" onClick={onAdd} aria-label="Registrar ingreso o gasto" className="justify-self-center w-14 h-14 grid place-items-center rounded-full bg-gray-900 text-white hover:bg-black active:scale-95 transition-transform">
+        <button type="button" onClick={onAdd} aria-label="Registrar ingreso o gasto" className="justify-self-center w-14 h-14 grid place-items-center rounded-full bg-ink text-on-ink hover:bg-ink/90 active:scale-95 transition-transform">
           <IconPlus className="w-7 h-7" />
         </button>
         {TABS.slice(2).map(item)}

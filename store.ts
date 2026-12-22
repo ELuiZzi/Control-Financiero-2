@@ -1,7 +1,7 @@
 import { create } from 'zustand';
-import { AppState, Balances, TransactionType, TargetType, FixedExpense, SplitConfig } from './types';
+import { AppState, Balances, Transaction, TransactionType, TargetType, FixedExpense, SplitConfig } from './types';
 import { INITIAL_STATE } from './constants';
-import { Account, addBalances, effectiveDueDay, fixedChargeId, floatingCharge, floatingFromCharge, getDelta, getDueCharges, initialLastPaid, isPaidEarly, monthKey, previousMonthKey, roundMoney, transferDelta } from './finance';
+import { Account, addBalances, earlyPaidExpense, fixedChargeId, floatingCharge, floatingFromCharge, getDelta, getDueCharges, initialLastPaid, isPaidEarly, monthKey, movementDelta, MovementFields, previousMonthKey, roundMoney, transferDelta } from './finance';
 import { applyOps, emptyLedger, Ledger, LedgerOp, LedgerTransaction, ledgerFromState, stateFromLedger } from './ledger';
 import { Repo, SyncStatus } from './repo';
 import { generateId } from './utils';
@@ -18,7 +18,8 @@ interface Actions {
   processFixedExpensesForToday: () => void;
   payFixedExpenseNow: (id: string) => void;
   unpayFixedExpense: (id: string) => void;
-  undoLastTransaction: () => void;
+  updateTransaction: (id: string, fields: MovementFields & Pick<Transaction, 'description' | 'tags'>) => void;
+  removeTransaction: (id: string) => void;
   updateSplitConfig: (config: AppState['splitConfig']) => void;
   resetState: () => void;
 }
@@ -186,7 +187,6 @@ export const useStore = create<StoreState>((set, get) => {
       commit(ops);
     },
 
-    // Como los saldos se derivan del historial, deshacer es simplemente quitar el último movimiento
     // Paga hoy un gasto programado. Los fijos quedan marcados como pagados este mes y no se
     // vuelven a cobrar en su fecha; los flotantes se ejecutan como siempre.
     payFixedExpenseNow: (id) => {
@@ -227,25 +227,30 @@ export const useStore = create<StoreState>((set, get) => {
       ]);
     },
 
-    undoLastTransaction: () => {
-      const last = get().history[0];
-      if (!last) return;
-      const ops: LedgerOp[] = [{ kind: 'deleteTx', id: last.id }];
+    // Corrige un movimiento conservando su id, fecha y lugar en el historial
+    updateTransaction: (id, { type, value: amount, target, source, description, tags }) => {
+      const old = get().ledger.transactions.find(t => t.id === id);
+      const value = roundMoney(amount);
+      if (!old || !(value > 0)) return;
+      const applied = movementDelta({ type, value, target, source }, splitConfig(), old);
+      const { balancesSnapshot, source: _, ...rest } = old; // el saldo guardado de entonces ya no aplica
+      commit([{
+        kind: 'putTx',
+        tx: { ...rest, type, value, target, ...(type === 'traspaso' && { source }), description: description?.trim() || undefined, tags, applied },
+      }]);
+    },
+
+    // Como los saldos se derivan del historial, borrar o deshacer es simplemente quitar el movimiento
+    removeTransaction: (id) => {
+      const tx = get().ledger.transactions.find(t => t.id === id);
+      if (!tx) return;
+      const ops: LedgerOp[] = [{ kind: 'deleteTx', id }];
       // Si era el pago de un flotante, regresa a la lista de pagos
-      const floating = floatingFromCharge(last);
+      const floating = floatingFromCharge(tx);
       if (floating && !get().fixedExpenses.some(e => e.id === floating.id)) ops.push({ kind: 'putFixed', expense: floating });
       // Si era el pago adelantado de un gasto fijo cuya fecha aún no llega, vuelve a quedar pendiente
-      const m = /^fixed_(.+)_(\d{4})_(\d{1,2})$/.exec(last.id);
-      if (m) {
-        const [, exId, y, mo] = m;
-        const year = Number(y);
-        const month = Number(mo) - 1;
-        const ex = get().fixedExpenses.find(e => e.id === exId);
-        const dueDate = ex && new Date(year, month, effectiveDueDay(ex.day, year, month));
-        if (ex && dueDate && ex.lastPaidMonthYear === monthKey(year, month) && dueDate.getTime() > Date.now()) {
-          ops.push({ kind: 'putFixed', expense: { ...ex, lastPaidMonthYear: previousMonthKey(new Date(year, month, 1)) } });
-        }
-      }
+      const early = earlyPaidExpense(tx, get().fixedExpenses);
+      if (early) ops.push({ kind: 'putFixed', expense: { ...early, lastPaidMonthYear: previousMonthKey(new Date()) } });
       commit(ops);
     },
 

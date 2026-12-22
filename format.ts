@@ -34,9 +34,9 @@ export const dayTitle = (d: Date, now = new Date()) => {
 
 // Nombre y color de cada cuenta, iguales en toda la app
 export const ACCOUNTS: Record<Account, { label: string; detail: string; card: string; dot: string; selected: string }> = {
-  negocio: { label: 'Lumtech', detail: 'Negocio', card: 'bg-blue-700', dot: 'bg-blue-600', selected: 'border-blue-700 bg-blue-50 text-blue-900' },
-  personales: { label: 'Personal', detail: 'Operativo', card: 'bg-slate-600', dot: 'bg-slate-500', selected: 'border-slate-600 bg-slate-100 text-slate-900' },
-  ahorro: { label: 'Reserva', detail: 'Ahorro intocable', card: 'bg-emerald-700', dot: 'bg-emerald-600', selected: 'border-emerald-700 bg-emerald-50 text-emerald-900' },
+  negocio: { label: 'Lumtech', detail: 'Negocio', card: 'bg-blue-700', dot: 'bg-blue-600 dark:bg-blue-500', selected: 'border-blue-700 bg-blue-50 text-blue-900 dark:border-blue-400 dark:bg-blue-950 dark:text-blue-100' },
+  personales: { label: 'Personal', detail: 'Operativo', card: 'bg-slate-600', dot: 'bg-slate-500 dark:bg-slate-400', selected: 'border-slate-600 bg-slate-100 text-slate-900 dark:border-slate-400 dark:bg-slate-800 dark:text-slate-100' },
+  ahorro: { label: 'Reserva', detail: 'Ahorro intocable', card: 'bg-emerald-700', dot: 'bg-emerald-600 dark:bg-emerald-500', selected: 'border-emerald-700 bg-emerald-50 text-emerald-900 dark:border-emerald-400 dark:bg-emerald-950 dark:text-emerald-100' },
 };
 
 export const ACCOUNT_ORDER: Account[] = ['negocio', 'personales', 'ahorro'];

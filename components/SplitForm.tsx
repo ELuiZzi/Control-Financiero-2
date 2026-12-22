@@ -42,7 +42,7 @@ export const SplitForm: React.FC<{ value: SplitConfig; onSave: (config: SplitCon
                 </label>
               ))}
             </div>
-            <p role="status" className={`mt-2 text-sm font-semibold ${total === 100 ? 'text-emerald-700' : 'text-red-700'}`}>
+            <p role="status" className={`mt-2 text-sm font-semibold ${total === 100 ? 'text-positive' : 'text-negative'}`}>
               {total === 100 ? 'Suma 100%' : `Suma ${total}%: ${total < 100 ? `faltan ${100 - total}` : `sobran ${total - 100}`} puntos`}
             </p>
           </fieldset>

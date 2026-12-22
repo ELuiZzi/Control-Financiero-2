@@ -6,7 +6,7 @@ import { confirmDialog } from './feedback';
 
 const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div className="min-h-screen flex items-center justify-center px-4 py-10">
-    <div className="w-full max-w-md bg-white rounded-2xl border border-gray-200 p-6 space-y-5">{children}</div>
+    <div className="w-full max-w-md bg-surface rounded-2xl border border-gray-200 p-6 space-y-5">{children}</div>
   </div>
 );
 
@@ -52,7 +52,7 @@ export const SignInScreen: React.FC<{ onSignIn: () => Promise<void> }> = ({ onSi
         </svg>
         {busy ? 'Conectando...' : 'Continuar con Google'}
       </button>
-      {error && <p className="text-sm font-medium text-red-700">{error}</p>}
+      {error && <p className="text-sm font-medium text-negative">{error}</p>}
     </Shell>
   );
 };
