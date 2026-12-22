@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Balances, SplitConfig, TargetType, Transaction, TransactionType } from '../types';
 import { Account, expenseAccount, roundMoney, splitAmount } from '../finance';
 import { ACCOUNTS, ACCOUNT_ORDER, money, parseAmount } from '../format';
-import { AccountDot, Segmented } from './ui';
+import { AccountDot, closeKeyboardOnCents, Segmented } from './ui';
 
 interface TransactionFormProps {
   onAdd: (amount: number, type: TransactionType, target: TargetType, description: string, tags: string[]) => void;
@@ -110,7 +110,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({ onAdd, history
             inputMode="decimal"
             autoComplete="off"
             value={amount}
-            onChange={e => { setAmount(e.target.value); setError(null); }}
+            onChange={e => { closeKeyboardOnCents(e.target, amount); setAmount(e.target.value); setError(null); }}
             placeholder="0.00"
             aria-invalid={!!error}
             aria-describedby={error ? 'tx-error' : undefined}

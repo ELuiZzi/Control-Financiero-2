@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { FixedExpense, TargetType } from '../types';
 import { effectiveDueDay, expenseAccount, initialLastPaid, monthKey } from '../finance';
 import { ACCOUNTS, ACCOUNT_ORDER, parseAmount } from '../format';
-import { AccountDot, Segmented } from './ui';
+import { AccountDot, closeKeyboardOnCents, Segmented } from './ui';
 
 export interface PaymentValues {
   name: string;
@@ -83,7 +83,7 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({ expense, onSave, onDel
             <label htmlFor="pay-amount" className="label">Monto</label>
             <div className="relative">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" aria-hidden="true">$</span>
-              <input id="pay-amount" type="text" inputMode="decimal" autoComplete="off" value={amount} onChange={e => { setAmount(e.target.value); setError(null); }} placeholder="0.00" className="field num pl-7" />
+              <input id="pay-amount" type="text" inputMode="decimal" autoComplete="off" value={amount} onChange={e => { closeKeyboardOnCents(e.target, amount); setAmount(e.target.value); setError(null); }} placeholder="0.00" className="field num pl-7" />
             </div>
           </div>
           {!isFloating && (

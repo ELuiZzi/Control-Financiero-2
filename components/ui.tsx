@@ -37,6 +37,14 @@ export const Sheet: React.FC<{ title: string; onClose: () => void; children: Rea
   );
 };
 
+const HAS_CENTS = /\.\d{2}$/;
+
+// Al completar los dos decimales de un monto se cierra el teclado. Solo en ese momento: si el
+// monto ya los tenía, se puede corregir el resto sin que se cierre a cada tecla
+export const closeKeyboardOnCents = (input: HTMLInputElement, previous: string) => {
+  if (HAS_CENTS.test(input.value) && !HAS_CENTS.test(previous)) input.blur();
+};
+
 export function Segmented<T extends string>({ label, value, options, onChange }: {
   label: string;
   value: T;
