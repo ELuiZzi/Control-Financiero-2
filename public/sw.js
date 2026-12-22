@@ -1,15 +1,15 @@
-const CACHE_NAME = 'finance-flow-v7-lumtech';
+const CACHE_NAME = 'finance-flow-v8-lumtech';
 const INDEX_URL = new URL('./index.html', self.location).href;
 const HASHED_ASSET = /\/assets\/[^/]+$/;
 // Únicos recursos externos que se guardan offline. El resto (Firebase/Google: datos,
 // inicio de sesión) nunca pasa por la caché.
-const CACHEABLE_CROSS_ORIGIN = ['https://cdn.tailwindcss.com', 'https://cdn-icons-png.flaticon.com'];
+const CACHEABLE_CROSS_ORIGIN = ['https://cdn-icons-png.flaticon.com'];
 const isCacheable = (url) =>
   url.origin === self.location.origin
     ? !url.pathname.startsWith('/__/') // flujo de inicio de sesión de Firebase
     : CACHEABLE_CROSS_ORIGIN.includes(url.origin);
 
-// Recursos referenciados por el HTML (bundle con hash, manifest, Tailwind CDN, íconos)
+// Recursos referenciados por el HTML (bundle con hash, estilos, manifest, íconos)
 const extractShellUrls = (html) => {
   const urls = new Set();
   for (const [, ref] of html.matchAll(/(?:src|href)="([^"]+)"/g)) {

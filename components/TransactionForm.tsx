@@ -1,12 +1,25 @@
 import React, { useState, useMemo } from 'react';
-import { TargetType, TransactionType, Transaction } from '../types';
+import { Balances, SplitConfig, TargetType, Transaction, TransactionType } from '../types';
+import { Account, expenseAccount, roundMoney, splitAmount } from '../finance';
+import { ACCOUNTS, ACCOUNT_ORDER, money, parseAmount } from '../format';
+import { AccountDot, Segmented } from './ui';
 
 interface TransactionFormProps {
   onAdd: (amount: number, type: TransactionType, target: TargetType, description: string, tags: string[]) => void;
   history: Transaction[];
+  balances: Balances;
+  splitConfig: SplitConfig;
 }
 
-export const TransactionForm: React.FC<TransactionFormProps> = ({ onAdd, history }) => {
+const SPLITS = [
+  { target: 'auto_producto', key: 'producto', label: 'Repartir producto' },
+  { target: 'auto_servicio', key: 'servicio', label: 'Repartir servicio' },
+] as const;
+
+// Palabras que no sirven como etiqueta sugerida
+const STOP_WORDS = new Set(['con', 'del', 'los', 'las', 'por', 'que', 'una', 'para', 'mas', 'movimiento', 'operativo', 'compra', 'pago', 'el', 'la', 'de', 'un', 'fijo', 'flotante', 'ejecutado', 'adelantado', 'atrasado', 'gasto_fijo']);
+
+export const TransactionForm: React.FC<TransactionFormProps> = ({ onAdd, history, balances, splitConfig }) => {
   const [amount, setAmount] = useState('');
   const [type, setType] = useState<TransactionType>('ingreso');
   const [target, setTarget] = useState<TargetType>('auto_producto');
@@ -14,140 +27,158 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({ onAdd, history
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
-  // Algoritmo de Minería de Etiquetas y Frecuencia (Deep Scan 2.0)
-  const dynamicQuickTags = useMemo(() => {
-    const freq: Record<string, number> = {};
+  // Etiquetas sugeridas: las más usadas en movimientos del mismo tipo y cuenta
+  const quickTags = useMemo(() => {
+    const freq = new Map<string, number>();
+    const count = (word: string) => freq.set(word, (freq.get(word) || 0) + 1);
 
-    // Lista negra ampliada: Basura gramatical y fallbacks del sistema
-    const stopWords = new Set(['con', 'del', 'los', 'las', 'por', 'que', 'una', 'para', 'mas', 'movimiento', 'operativo', 'compra', 'pago', 'el', 'la', 'de', 'un']);
-
-    (history || []).forEach(t => {
-        if (t.type === type && t.target === target) {
-            // 1. Contabilizamos las etiquetas formales
-            if (t.tags && t.tags.length > 0) {
-                t.tags.forEach(tag => freq[tag] = (freq[tag] || 0) + 1);
-            } 
-            
-            // 2. Escaneo profundo de TODA la descripción (tenga etiquetas o no)
-            if (t.description) {
-                // Eliminamos caracteres especiales y separamos por espacios
-                const words = t.description.toLowerCase().replace(/[^a-z0-9áéíóúñ]+/g, ' ').split(' ');
-                
-                words.forEach(word => {
-                    // Solo aprendemos palabras clave reales
-                    if (word.length >= 3 && !stopWords.has(word)) {
-                        freq[word] = (freq[word] || 0) + 1;
-                    }
-                });
-            }
-        }
+    history.forEach(t => {
+      if (t.type !== type || t.target !== target) return;
+      t.tags?.filter(tag => !STOP_WORDS.has(tag)).forEach(count);
+      t.description?.toLowerCase().replace(/[^a-z0-9áéíóúñ]+/g, ' ').split(' ')
+        .filter(word => word.length >= 3 && !STOP_WORDS.has(word))
+        .forEach(count);
     });
 
-    // 3. Ordenamos las palabras por frecuencia de uso (de mayor a menor)
-    const sortedLearned = Object.entries(freq)
-        .sort((a, b) => b[1] - a[1])
-        .map(([word]) => word);
-
-    // 4. Base predeterminada según el contexto operativo
+    const learned = [...freq.entries()].sort((a, b) => b[1] - a[1]).map(([word]) => word);
     const defaults = type === 'ingreso' ? ['venta', 'reparacion', 'servicio'] :
                      target === 'negocio' ? ['refacciones', 'licencias', 'ads', 'herramientas'] :
                      target === 'personales' ? ['dieta', 'suscripciones', 'transporte', 'mascotas'] :
                      ['gym', 'emergencia'];
-
-    // 5. Retornamos el Top 6 limpio y sin duplicados
-    return Array.from(new Set([...sortedLearned, ...defaults])).slice(0, 6);
-
+    return Array.from(new Set([...learned, ...defaults])).slice(0, 6);
   }, [type, target, history]);
 
-  const toggleTag = (tag: string) => {
-    setSelectedTags(prev => prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]);
+  const value = parseAmount(amount);
+  const isValid = isFinite(value) && value > 0;
+
+  const split = SPLITS.find(s => s.target === target);
+  const parts = split && splitAmount(isValid ? value : 0, splitConfig[split.key]);
+  const account = expenseAccount(target);
+  const after = roundMoney(balances[account] - (isValid ? value : 0));
+
+  const changeType = (next: TransactionType) => {
+    if (next === type) return;
+    setType(next);
+    setTarget(next === 'ingreso' ? 'auto_producto' : 'personales');
+    setSelectedTags([]);
   };
+
+  const changeTarget = (next: TargetType) => {
+    setTarget(next);
+    setSelectedTags([]);
+  };
+
+  const toggleTag = (tag: string) =>
+    setSelectedTags(prev => prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const raw = parseFloat(amount.replace(/[^0-9.-]+/g, ""));
-    if (!isFinite(raw) || raw <= 0) {
-      setError('Ingresa un monto mayor a 0. Para salidas usa "Gasto (-)".');
+    if (!isValid) {
+      setError('Escribe un monto mayor a 0. Si es una salida de dinero, elige "Gasto".');
       return;
     }
-    setError(null);
-
-    const finalDescription = description.trim() || selectedTags.join(', ') || 'Movimiento Operativo';
-
-    onAdd(raw, type, target, finalDescription, selectedTags);
-
-    setAmount('');
-    setDescription('');
-    setSelectedTags([]);
-    if(type === 'ingreso') setTarget('auto_producto');
+    onAdd(value, type, target, description.trim() || selectedTags.join(', ') || 'Movimiento Operativo', selectedTags);
   };
 
-  const handleTypeChange = (newType: TransactionType) => {
-    setType(newType);
-    setSelectedTags([]);
-    if (newType === 'gasto' && target.startsWith('auto')) setTarget('personales');
-    else if (newType === 'ingreso') setTarget('auto_producto');
-  };
+  const optionClass = (selected: boolean, selectedClass: string) =>
+    `min-h-[56px] px-3 max-[359px]:px-2 py-2 rounded-xl border text-left transition-colors ${selected ? `${selectedClass} ring-1 ring-current` : 'border-gray-300 bg-white text-gray-800'}`;
 
-  const handleTargetChange = (newTarget: TargetType) => {
-      setTarget(newTarget);
-      setSelectedTags([]);
-  };
+  const accountButton = (a: Account) => (
+    <button key={a} type="button" aria-pressed={target === a} onClick={() => changeTarget(a)} className={optionClass(target === a, ACCOUNTS[a].selected)}>
+      <span className="flex items-center gap-1.5 text-[15px] font-semibold"><AccountDot account={a} />{ACCOUNTS[a].label}</span>
+      <span className="num block text-xs text-gray-600 mt-0.5 truncate">{money(balances[a])}</span>
+    </button>
+  );
 
   return (
-    <form onSubmit={handleSubmit} className="bg-white rounded-3xl p-5 shadow-sm border border-gray-100">
-      
-      <div className="flex bg-gray-100 rounded-xl p-1 mb-5">
-        <button type="button" onClick={() => handleTypeChange('ingreso')} className={`flex-1 py-2 text-sm font-semibold rounded-lg transition-all ${type === 'ingreso' ? 'bg-white text-emerald-600 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>Ingreso (+)</button>
-        <button type="button" onClick={() => handleTypeChange('gasto')} className={`flex-1 py-2 text-sm font-semibold rounded-lg transition-all ${type === 'gasto' ? 'bg-white text-red-600 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}>Gasto (-)</button>
-      </div>
+    <form onSubmit={handleSubmit} className="space-y-5">
+      <Segmented
+        label="Tipo de movimiento"
+        value={type}
+        onChange={changeType}
+        options={[{ value: 'ingreso', label: 'Ingreso' }, { value: 'gasto', label: 'Gasto' }]}
+      />
 
-      <div className="mb-5 relative">
-        <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 font-bold text-lg">$</span>
-        <input type="text" inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); setError(null); }} placeholder="0.00" className="w-full bg-gray-50 border border-gray-200 text-gray-900 text-4xl font-black rounded-2xl py-4 pl-10 pr-4 focus:ring-2 focus:ring-brand-500 outline-none transition-all placeholder:text-gray-300 tracking-tighter" />
-        {error && <p className="text-xs font-bold text-red-500 mt-2 ml-1">{error}</p>}
-      </div>
-
-      <div className="mb-5">
-        <label className="block text-[10px] font-black text-gray-400 mb-2 uppercase tracking-widest ml-1">Centro de Costos</label>
-        <div className="grid grid-cols-2 gap-2">
-            {type === 'ingreso' && (
-                <>
-                  <button type="button" onClick={() => handleTargetChange('auto_producto')} className={`py-2 px-3 rounded-xl text-xs font-bold border transition-colors ${target === 'auto_producto' ? 'bg-brand-50 border-brand-500 text-brand-700' : 'bg-white border-gray-200 text-gray-600'}`}>Split (Prod)</button>
-                  <button type="button" onClick={() => handleTargetChange('auto_servicio')} className={`py-2 px-3 rounded-xl text-xs font-bold border transition-colors ${target === 'auto_servicio' ? 'bg-purple-50 border-purple-500 text-purple-700' : 'bg-white border-gray-200 text-gray-600'}`}>Split (Serv)</button>
-                </>
-            )}
-             <button type="button" onClick={() => handleTargetChange('ahorro')} className={`py-2 px-3 rounded-xl text-xs font-bold border transition-colors ${target === 'ahorro' ? 'bg-emerald-50 border-emerald-500 text-emerald-700' : 'bg-white border-gray-200 text-gray-600'}`}>Reserva</button>
-            <button type="button" onClick={() => handleTargetChange('personales')} className={`py-2 px-3 rounded-xl text-xs font-bold border transition-colors ${target === 'personales' ? 'bg-slate-50 border-slate-500 text-slate-700' : 'bg-white border-gray-200 text-gray-600'}`}>Personales</button>
-            <button type="button" onClick={() => handleTargetChange('negocio')} className={`py-2 px-3 rounded-xl text-xs font-bold border transition-colors ${target === 'negocio' ? 'bg-blue-50 border-blue-500 text-blue-700' : 'bg-white border-gray-200 text-gray-600'}`}>Lumtech</button>
+      <div>
+        <label htmlFor="tx-amount" className="label">Monto</label>
+        <div className="relative">
+          <span className="absolute left-4 top-1/2 -translate-y-1/2 text-2xl font-semibold text-gray-500" aria-hidden="true">$</span>
+          <input
+            id="tx-amount"
+            data-autofocus
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            value={amount}
+            onChange={e => { setAmount(e.target.value); setError(null); }}
+            placeholder="0.00"
+            aria-invalid={!!error}
+            aria-describedby={error ? 'tx-error' : undefined}
+            className="field num pl-10 py-3 text-4xl font-bold tracking-tight placeholder:text-gray-300"
+          />
         </div>
+        {error && <p id="tx-error" role="alert" className="text-sm font-medium text-red-700 mt-2">{error}</p>}
       </div>
 
-      {dynamicQuickTags.length > 0 && (
-         <div className="mb-5">
-            <label className="block text-[10px] font-black text-gray-400 mb-2 uppercase tracking-widest ml-1">Frecuentes (Autoclasificación)</label>
-            <div className="flex flex-wrap gap-2">
-               {dynamicQuickTags.map(tag => (
-                  <button 
-                     key={tag} 
-                     type="button" 
-                     onClick={() => toggleTag(tag)}
-                     className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all active:scale-95 ${selectedTags.includes(tag) ? 'bg-gray-900 text-white border-gray-900 shadow-md' : 'bg-gray-50 text-gray-500 border-gray-200 hover:bg-gray-100'}`}
-                  >
-                     #{tag}
-                  </button>
-               ))}
-            </div>
-         </div>
-      )}
+      <fieldset>
+        <legend className="label">{type === 'ingreso' ? '¿A dónde entra?' : '¿De dónde sale?'}</legend>
+        {type === 'ingreso' && (
+          <div className="grid grid-cols-2 gap-2 mb-2">
+            {SPLITS.map(s => (
+              <button key={s.target} type="button" aria-pressed={target === s.target} onClick={() => changeTarget(s.target)} className={optionClass(target === s.target, 'border-gray-900 bg-gray-50 text-gray-900')}>
+                <span className="block text-[15px] font-semibold">{s.label}</span>
+                <span className="block text-xs text-gray-600 mt-0.5">Entre las tres cuentas</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="grid grid-cols-3 gap-2">{ACCOUNT_ORDER.map(accountButton)}</div>
 
-      <div className="mb-6">
-         <input type="text" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Nota libre o nueva etiqueta (Ej. Mantenimiento)" className="w-full bg-transparent border-b-2 border-gray-100 text-gray-700 text-sm py-2 px-1 focus:border-gray-900 outline-none transition-colors" />
+        {split && parts && (
+          <dl className="mt-3 rounded-xl bg-gray-50 px-3 py-2 text-sm">
+            {ACCOUNT_ORDER.map(a => (
+              <div key={a} className="flex items-center gap-2 py-1">
+                <AccountDot account={a} />
+                <dt className="flex-1 text-gray-700">{ACCOUNTS[a].label} · {splitConfig[split.key][a]}%</dt>
+                <dd className="num font-semibold">{money(parts[a])}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {type === 'gasto' && isValid && (
+          <p className={`mt-3 text-sm ${after < 0 ? 'font-semibold text-red-700' : 'text-gray-600'}`}>
+            {ACCOUNTS[account].label} quedará en <span className="num">{money(after)}</span>
+          </p>
+        )}
+      </fieldset>
+
+      <div>
+        <label htmlFor="tx-note" className="label">Nota <span className="font-normal text-gray-500">(opcional)</span></label>
+        <input id="tx-note" type="text" value={description} onChange={e => setDescription(e.target.value)} placeholder="Ej. Mantenimiento" className="field" />
       </div>
 
-      <button type="submit" disabled={!amount} className="w-full bg-gray-900 text-white font-black py-4 rounded-2xl shadow-xl hover:bg-black active:scale-[0.98] transition-all disabled:opacity-50 disabled:shadow-none uppercase tracking-wide">
-        {type === 'ingreso' ? 'Registrar Ingreso' : 'Registrar Gasto'}
-      </button>
+      <fieldset>
+        <legend className="label">Etiquetas <span className="font-normal text-gray-500">(opcional)</span></legend>
+        <div className="flex flex-wrap gap-2">
+          {quickTags.map(tag => (
+            <button
+              key={tag}
+              type="button"
+              aria-pressed={selectedTags.includes(tag)}
+              onClick={() => toggleTag(tag)}
+              className={`min-h-[40px] px-3 rounded-full text-sm font-medium border transition-colors ${selectedTags.includes(tag) ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-700 border-gray-300'}`}
+            >
+              {tag}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+
+      <div className="sticky bottom-0 -mx-4 px-4 py-3 bg-white border-t border-gray-100">
+        <button type="submit" disabled={!amount} className="btn-primary w-full">
+          {type === 'ingreso' ? 'Registrar ingreso' : 'Registrar gasto'}
+        </button>
+      </div>
     </form>
   );
 };

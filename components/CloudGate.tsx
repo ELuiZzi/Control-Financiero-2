@@ -1,17 +1,17 @@
 import React, { useRef, useState } from 'react';
 import { AppState } from '../types';
 import { Ledger, stateFromLedger } from '../ledger';
-
-const money = (v: number) => `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+import { longDate, money } from '../format';
+import { confirmDialog } from './feedback';
 
 const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4 py-10">
-    <div className="w-full max-w-md bg-white rounded-3xl shadow-sm border border-gray-100 p-6 space-y-5">{children}</div>
+  <div className="min-h-screen flex items-center justify-center px-4 py-10">
+    <div className="w-full max-w-md bg-white rounded-2xl border border-gray-200 p-6 space-y-5">{children}</div>
   </div>
 );
 
-export const LoadingScreen: React.FC<{ text?: string }> = ({ text = 'Inicializando Bóveda...' }) => (
-  <div className="min-h-screen flex items-center justify-center font-black text-brand-600 px-6 text-center">{text}</div>
+export const LoadingScreen: React.FC<{ text?: string }> = ({ text = 'Cargando tus finanzas…' }) => (
+  <div className="min-h-screen flex items-center justify-center font-semibold text-gray-600 px-6 text-center">{text}</div>
 );
 
 export const SignInScreen: React.FC<{ onSignIn: () => Promise<void> }> = ({ onSignIn }) => {
@@ -33,7 +33,7 @@ export const SignInScreen: React.FC<{ onSignIn: () => Promise<void> }> = ({ onSi
   return (
     <Shell>
       <div>
-        <h1 className="text-xl font-black text-gray-900">Finance Flow</h1>
+        <h1 className="text-xl font-bold text-gray-900">Finance Flow</h1>
         <p className="text-sm text-gray-600 mt-2 leading-relaxed">
           Inicia sesión con tu cuenta de Google para guardar tus finanzas en la nube. Si pierdes o cambias de
           celular, tus datos seguirán ahí. Solo tu cuenta puede verlos.
@@ -42,7 +42,7 @@ export const SignInScreen: React.FC<{ onSignIn: () => Promise<void> }> = ({ onSi
       <button
         onClick={handle}
         disabled={busy}
-        className="w-full flex items-center justify-center gap-3 py-3.5 bg-gray-900 text-white font-bold rounded-2xl shadow-lg hover:bg-black transition-all active:scale-[0.98] disabled:opacity-60"
+        className="btn-primary w-full"
       >
         <svg className="w-5 h-5" viewBox="0 0 48 48" aria-hidden="true">
           <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/>
@@ -52,18 +52,18 @@ export const SignInScreen: React.FC<{ onSignIn: () => Promise<void> }> = ({ onSi
         </svg>
         {busy ? 'Conectando...' : 'Continuar con Google'}
       </button>
-      {error && <p className="text-xs font-bold text-red-500">{error}</p>}
+      {error && <p className="text-sm font-medium text-red-700">{error}</p>}
     </Shell>
   );
 };
 
 export const OfflineScreen: React.FC<{ onRetry: () => void; message?: string }> = ({ onRetry, message }) => (
   <Shell>
-    <h2 className="text-lg font-black text-gray-900">Se necesita conexión</h2>
+    <h2 className="text-lg font-bold text-gray-900">Se necesita conexión</h2>
     <p className="text-sm text-gray-600 leading-relaxed">
       {message || 'La primera vez que vinculas tu cuenta en este dispositivo hace falta internet para revisar los datos de la nube. Después la app funciona sin conexión.'}
     </p>
-    <button onClick={onRetry} className="w-full py-3 bg-gray-900 text-white font-bold rounded-2xl">Reintentar</button>
+    <button onClick={onRetry} className="btn-primary w-full">Reintentar</button>
   </Shell>
 );
 
@@ -78,11 +78,11 @@ const summarize = (s: AppState): Summary => ({
 
 const SummaryCard: React.FC<{ title: string; summary: Summary }> = ({ title, summary }) => (
   <div className="p-4 rounded-2xl bg-gray-50 border border-gray-100">
-    <div className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">{title}</div>
-    <div className="text-2xl font-black text-gray-900">{money(summary.total)}</div>
-    <div className="text-xs text-gray-600 mt-1">
+    <div className="text-sm font-semibold text-gray-600 mb-1">{title}</div>
+    <div className="text-2xl font-bold text-gray-900">{money(summary.total)}</div>
+    <div className="text-[13px] text-gray-600 mt-1">
       {summary.movements} movimientos · {summary.scheduled} programados
-      {summary.last && <> · último {new Date(summary.last).toLocaleDateString()}</>}
+      {summary.last && <> · último {longDate(new Date(summary.last))}</>}
     </div>
   </div>
 );
@@ -106,8 +106,8 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({ email, local, cloud, o
   return (
     <Shell>
       <div>
-        <h2 className="text-lg font-black text-gray-900">Vincular tus datos</h2>
-        {email && <p className="text-xs text-gray-500 mt-1">Cuenta: {email}</p>}
+        <h2 className="text-lg font-bold text-gray-900">Vincular tus datos</h2>
+        {email && <p className="text-[13px] text-gray-600 mt-1">Cuenta: {email}</p>}
       </div>
 
       {local && !cloudState && (
@@ -117,7 +117,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({ email, local, cloud, o
             cuenta (la copia del dispositivo no se borra).
           </p>
           <SummaryCard title="En este dispositivo" summary={summarize(local)} />
-          <button onClick={onUseLocal} className="w-full py-3.5 bg-gray-900 text-white font-bold rounded-2xl shadow-lg">
+          <button onClick={onUseLocal} className="btn-primary w-full">
             Subir a mi cuenta y continuar
           </button>
         </>
@@ -130,12 +130,19 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({ email, local, cloud, o
           </p>
           <SummaryCard title="En tu cuenta" summary={summarize(cloudState)} />
           <SummaryCard title="En este dispositivo" summary={summarize(local)} />
-          <button onClick={onUseCloud} className="w-full py-3.5 bg-gray-900 text-white font-bold rounded-2xl shadow-lg">
+          <button onClick={onUseCloud} className="btn-primary w-full">
             Usar los datos de mi cuenta
           </button>
           <button
-            onClick={() => { if (window.confirm('Los datos de tu cuenta se reemplazarán por los de este dispositivo. ¿Continuar?')) onUseLocal(); }}
-            className="w-full py-3 bg-white border border-gray-200 text-gray-800 font-bold rounded-2xl"
+            onClick={async () => {
+              if (await confirmDialog({
+                title: '¿Reemplazar los datos de tu cuenta?',
+                message: 'Se cambiarán por los de este dispositivo.',
+                confirmLabel: 'Reemplazar',
+                danger: true,
+              })) onUseLocal();
+            }}
+            className="btn-secondary w-full"
           >
             Reemplazar la cuenta con los de este dispositivo
           </button>
@@ -150,7 +157,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({ email, local, cloud, o
       )}
 
       <div className="pt-2 border-t border-gray-100 space-y-2">
-        <button onClick={() => fileRef.current?.click()} className="w-full py-3 bg-white border border-gray-200 text-gray-800 font-bold rounded-2xl">
+        <button onClick={() => fileRef.current?.click()} className="btn-secondary w-full">
           Restaurar desde archivo de respaldo
         </button>
         <input
@@ -165,11 +172,11 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({ email, local, cloud, o
           }}
         />
         {!local && !cloudState && (
-          <button onClick={onStartFresh} className="w-full py-3 text-gray-600 text-sm font-bold rounded-2xl hover:bg-gray-50">
+          <button onClick={onStartFresh} className="btn w-full text-gray-700 hover:bg-gray-50">
             Empezar desde cero
           </button>
         )}
-        <button onClick={onSignOut} className="w-full py-2 text-gray-500 text-xs font-medium">
+        <button onClick={onSignOut} className="btn w-full text-gray-600">
           Usar otra cuenta
         </button>
       </div>

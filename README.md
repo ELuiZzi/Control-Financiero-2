@@ -33,6 +33,8 @@ npm run preview    # sirve dist/ (para probar la PWA y el modo offline)
 | `repo.ts` / `cloud.ts` | Almacenamiento local (IndexedDB) o en la nube (Firestore + Google) |
 | `finance.ts` | Reparto en centavos y cálculo de gastos fijos vencidos |
 | `normalize.ts` | Validación de respaldos, puntos de restauración y datos antiguos |
+| `format.ts` | Formato de montos y fechas; nombre y color de cada cuenta |
 | `db.ts` | Persistencia en IndexedDB |
 | `public/sw.js` | Service worker (caché offline) |
-| `components/` | Interfaz |
+| `components/` | Interfaz: Inicio, Pagos, Movimientos y Más (`*Page.tsx`), formularios en hojas (`*Form.tsx`) y avisos (`feedback.tsx`) |
+| `index.css` / `tailwind.config.js` | Estilos (Tailwind se compila con el build) |
