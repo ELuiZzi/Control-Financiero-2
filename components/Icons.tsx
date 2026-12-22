@@ -105,3 +105,37 @@ export const IconCheck = ({ className }: { className?: string }) => (
     <polyline points="20 6 9 17 4 12"></polyline>
   </svg>
 );
+
+const stroke = { width: 24, height: 24, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true } as const;
+
+export const IconHome = ({ className }: { className?: string }) => (
+  <svg {...stroke} className={className}><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z" /></svg>
+);
+
+export const IconList = ({ className }: { className?: string }) => (
+  <svg {...stroke} className={className}><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" /></svg>
+);
+
+export const IconMore = ({ className }: { className?: string }) => (
+  <svg {...stroke} className={className}><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></svg>
+);
+
+export const IconPlus = ({ className }: { className?: string }) => (
+  <svg {...stroke} className={className}><path d="M12 5v14M5 12h14" /></svg>
+);
+
+export const IconClose = ({ className }: { className?: string }) => (
+  <svg {...stroke} className={className}><path d="M18 6 6 18M6 6l12 12" /></svg>
+);
+
+export const IconChevronDown = ({ className }: { className?: string }) => (
+  <svg {...stroke} className={className}><path d="m6 9 6 6 6-6" /></svg>
+);
+
+export const IconChevronLeft = ({ className }: { className?: string }) => (
+  <svg {...stroke} className={className}><path d="m15 18-6-6 6-6" /></svg>
+);
+
+export const IconChevronRight = ({ className }: { className?: string }) => (
+  <svg {...stroke} className={className}><path d="m9 18 6-6-6-6" /></svg>
+);

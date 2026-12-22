@@ -1,21 +1,27 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { AppState, Snapshot } from './types';
+import { AppState, FixedExpense, Snapshot, TargetType, TransactionType } from './types';
 import { INITIAL_STATE } from './constants';
 import { DB } from './db';
 import { useStore } from './store';
 import { normalizeState, NormalizeResult } from './normalize';
 import { generateId } from './utils';
+import { PendingCharge } from './finance';
+import { ACCOUNTS, money, shortDate } from './format';
 import { emptyLedger, Ledger, LedgerOp, ledgerFromState } from './ledger';
 import { LocalRepo } from './repo';
 import { isCloudConfigured } from './cloudConfig';
 import type { CloudUser } from './cloud';
 import { TransactionForm } from './components/TransactionForm';
-import { HistoryList } from './components/HistoryList';
-import { DataManagement } from './components/DataManagement';
-import { MonthlyStats } from './components/MonthlyStats';
-import { PredictiveDashboard } from './components/PredictiveDashboard';
-import { SettingsModal } from './components/SettingsModal';
-import { PortfolioChart } from './components/PortfolioChart';
+import { HomePage } from './components/HomePage';
+import { PaymentsPage } from './components/PaymentsPage';
+import { PaymentForm, PaymentValues } from './components/PaymentForm';
+import { MovementsPage } from './components/MovementsPage';
+import { movementTitle } from './components/MovementRow';
+import { MorePage } from './components/MorePage';
+import { SplitForm } from './components/SplitForm';
+import { BottomNav, Tab } from './components/BottomNav';
+import { Sheet } from './components/ui';
+import { confirmDialog, FeedbackHost, notify, showToast } from './components/feedback';
 import { LoadingScreen, OfflineScreen, SetupScreen, SignInScreen } from './components/CloudGate';
 
 type CloudModule = typeof import('./cloud');
@@ -37,17 +43,22 @@ const readBackupFile = (file: File): Promise<NormalizeResult | null> =>
     reader.readAsText(file);
   });
 
-const confirmBackup = (result: NormalizeResult | null, question: string): AppState | null => {
+const confirmBackup = async (result: NormalizeResult | null, title: string, message: string, confirmLabel: string): Promise<AppState | null> => {
   if (!result) {
-    alert("Archivo corrupto o formato no válido para el sistema.");
+    notify('No se pudo leer el archivo', 'Está dañado o no es un respaldo de esta app.');
     return null;
   }
-  const warning = result.skipped > 0 ? `\n\n⚠️ Se descartarán ${result.skipped} registros inválidos del respaldo.` : '';
-  return window.confirm(`${question}${warning}`) ? result.state : null;
+  const warning = result.skipped > 0 ? `\n\nSe descartarán ${result.skipped} registros inválidos del respaldo.` : '';
+  return await confirmDialog({ title, message: message + warning, confirmLabel }) ? result.state : null;
 };
 
 export default function App() {
-  return isCloudConfigured() ? <CloudApp /> : <LocalApp />;
+  return (
+    <>
+      {isCloudConfigured() ? <CloudApp /> : <LocalApp />}
+      <FeedbackHost />
+    </>
+  );
 }
 
 // Sin Firebase configurado: los datos viven solo en este dispositivo (como siempre)
@@ -92,7 +103,7 @@ function CloudApp() {
     let unsubscribe: (() => void) | undefined;
     import('./cloud').then(mod => {
       setCloud(mod);
-      mod.redirectResult().catch(e => alert(`No se pudo iniciar sesión: ${e?.code || e?.message}`));
+      mod.redirectResult().catch(e => notify('No se pudo iniciar sesión', e?.code || e?.message));
       unsubscribe = mod.watchAuth(u => setUser(u ? { uid: u.uid, email: u.email } : null));
     }).catch(() => setPhase({ name: 'offline', message: 'No se pudo cargar el módulo de la nube. Revisa tu conexión.' }));
     return () => unsubscribe?.();
@@ -141,7 +152,12 @@ function CloudApp() {
 
   const signOut = async (pendingWrites = false) => {
     if (!cloud) return;
-    if (pendingWrites && !window.confirm('Hay cambios que todavía no se suben a la nube (sin conexión). Si cierras sesión se perderán. ¿Continuar?')) return;
+    if (pendingWrites && !await confirmDialog({
+      title: 'Hay cambios sin subir a la nube',
+      message: 'Todavía no se envían por falta de conexión. Si cierras sesión ahora se perderán.',
+      confirmLabel: 'Cerrar sesión',
+      danger: true,
+    })) return;
     disconnectRef.current?.();
     disconnectRef.current = null;
     await cloud.signOutAndClear();
@@ -165,9 +181,11 @@ function CloudApp() {
         onStartFresh={() => start(cloudLedger, [{ kind: 'replace', ledger: emptyLedger() }])}
         onImportFile={async file => {
           try {
-            const state = confirmBackup(await readBackupFile(file), cloudLedger ? '¿Reemplazar los datos de tu cuenta con este respaldo?' : '¿Subir este respaldo a tu cuenta?');
+            const state = await (cloudLedger
+              ? confirmBackup(await readBackupFile(file), '¿Reemplazar los datos de tu cuenta?', 'Se cambiarán por los de este respaldo.', 'Reemplazar')
+              : confirmBackup(await readBackupFile(file), '¿Subir este respaldo a tu cuenta?', 'Tus datos quedarán guardados en la nube.', 'Subir'));
             if (state) start(cloudLedger, [{ kind: 'replace', ledger: ledgerFromState(state) }]);
-          } catch (err: any) { alert("Fallo crítico en la lectura: " + err.message); }
+          } catch (err: any) { notify('No se pudo leer el archivo', err.message); }
         }}
         onSignOut={() => signOut()}
       />
@@ -176,18 +194,46 @@ function CloudApp() {
   return <MainApp onSignOut={signOut} />;
 }
 
+type OpenSheet = { kind: 'registrar' } | { kind: 'pago'; expense?: FixedExpense } | { kind: 'reparto' };
+
+const TABS: Tab[] = ['inicio', 'pagos', 'movimientos', 'mas'];
+const tabFromHistory = (): Tab => TABS.find(t => t === window.history.state?.tab) ?? 'inicio';
+
+// Sección visible. Desde cualquier sección, el botón Atrás del celular regresa a Inicio en vez de salir
+function useTab(): [Tab, (next: Tab) => void] {
+  const [tab, setTab] = useState<Tab>(tabFromHistory);
+
+  useEffect(() => {
+    const onPop = () => setTab(tabFromHistory());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  useEffect(() => { window.scrollTo(0, 0); }, [tab]);
+
+  const go = (next: Tab) => {
+    const current = tabFromHistory();
+    if (next === current) { window.scrollTo(0, 0); return; }
+    if (next === 'inicio') { window.history.back(); return; }
+    if (current === 'inicio') window.history.pushState({ tab: next }, '');
+    else window.history.replaceState({ tab: next }, '');
+    setTab(next);
+  };
+  return [tab, go];
+}
+
 function MainApp({ onSignOut }: { onSignOut?: (pendingWrites: boolean) => void }) {
   const store = useStore();
-  const { 
-    ahorro, personales, negocio, history, fixedExpenses, splitConfig, sync,
-    replaceState, addTransaction, processFixedExpensesForToday, payFixedExpenseNow, undoLastTransaction, resetState 
-  } = store;
+  const { ahorro, personales, negocio, history, fixedExpenses, sync, replaceState, processFixedExpensesForToday } = store;
+  const splitConfig = store.splitConfig || INITIAL_STATE.splitConfig!;
 
-  // Derive state for components that need the AppState object (incluye splitConfig para respaldos)
-  const state: AppState = { ahorro, personales, negocio, history, fixedExpenses, splitConfig };
+  // Incluye splitConfig para que los respaldos lo conserven
+  const state: AppState = { ahorro, personales, negocio, history, fixedExpenses, splitConfig: store.splitConfig };
 
   const [snapshots, setSnapshots] = useState<Snapshot[] | null>(null);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [tab, goTo] = useTab();
+  const [sheet, setSheet] = useState<OpenSheet | null>(null);
+  const closeSheet = () => setSheet(null);
 
   // Los puntos de restauración se guardan solo en este dispositivo
   useEffect(() => {
@@ -210,98 +256,174 @@ function MainApp({ onSignOut }: { onSignOut?: (pendingWrites: boolean) => void }
     };
   }, [fixedExpenses, processFixedExpensesForToday]);
 
-  const total = ahorro + personales + negocio;
+  // Ofrece deshacer lo recién registrado. Si mientras tanto entró otro movimiento
+  // (un cargo fijo, otro dispositivo) no se deshace nada, para no quitar el equivocado
+  const toastWithUndo = (message: string) => {
+    const id = useStore.getState().history[0]?.id;
+    showToast(message, {
+      label: 'Deshacer',
+      run: () => {
+        if (useStore.getState().history[0]?.id !== id) {
+          showToast('Ya hay un movimiento más reciente. Revísalo en Movimientos.');
+          return;
+        }
+        store.undoLastTransaction();
+        showToast('Movimiento deshecho');
+      },
+    });
+  };
+
+  const addTransaction = (amount: number, type: TransactionType, target: TargetType, description: string, tags: string[]) => {
+    store.addTransaction(amount, type, target, description, tags);
+    closeSheet();
+    toastWithUndo(`${type === 'ingreso' ? 'Ingreso' : 'Gasto'} de ${money(amount)} registrado`);
+  };
+
+  const undoLast = async () => {
+    const last = useStore.getState().history[0];
+    if (!last) return;
+    const ok = await confirmDialog({
+      title: '¿Deshacer el último movimiento?',
+      message: `${last.type === 'ingreso' ? 'Ingreso' : 'Gasto'}: ${movementTitle(last)}, ${money(last.value)}. Se quita del historial y los saldos se corrigen.`
+        + (last.id.startsWith('float_') ? '\n\nEra un pago flotante: no regresa a la lista de pagos, tendrías que programarlo otra vez.' : ''),
+      confirmLabel: 'Deshacer',
+      danger: true,
+    });
+    if (!ok) return;
+    if (useStore.getState().history[0]?.id !== last.id) { showToast('Ya hay un movimiento más reciente. Inténtalo de nuevo.'); return; }
+    store.undoLastTransaction();
+    showToast('Movimiento deshecho');
+  };
+
+  const pay = async ({ expense, account, dueDate }: PendingCharge) => {
+    const ok = await confirmDialog({
+      title: `¿Marcar "${expense.name}" como pagado?`,
+      message: `Se descuentan ${money(expense.value)} de ${ACCOUNTS[account].label} hoy.`
+        + (dueDate ? ` No se volverá a cobrar el ${shortDate(dueDate)}.` : ''),
+      confirmLabel: 'Pagar',
+    });
+    if (!ok) return;
+    store.payFixedExpenseNow(expense.id);
+    // Deshacer un flotante no lo regresa a la lista, así que ahí no se ofrece
+    if (dueDate) toastWithUndo(`${expense.name} pagado`);
+    else showToast(`${expense.name} pagado`);
+  };
+
+  const unpay = async (expense: FixedExpense) => {
+    const ok = await confirmDialog({
+      title: `¿Desmarcar el pago de "${expense.name}"?`,
+      message: `Regresan ${money(expense.value)} al saldo y vuelve a quedar pendiente para el día ${expense.day}.`,
+      confirmLabel: 'Desmarcar',
+    });
+    if (ok) store.unpayFixedExpense(expense.id);
+  };
+
+  const savePayment = ({ name, value, day, target, tags, isFloating }: PaymentValues, expense?: FixedExpense) => {
+    if (expense) store.editFixedExpense(expense.id, name, value, day, target, tags, isFloating);
+    else store.addFixedExpense(name, value, day, target, tags, isFloating);
+    closeSheet();
+    showToast(expense ? 'Cambios guardados' : `${name} programado`);
+  };
+
+  const deletePayment = async (expense: FixedExpense) => {
+    const ok = await confirmDialog({
+      title: `¿Eliminar "${expense.name}"?`,
+      message: 'Deja de cobrarse. Los cargos ya hechos se quedan en el historial.',
+      confirmLabel: 'Eliminar',
+      danger: true,
+    });
+    if (!ok) return;
+    store.deleteFixedExpense(expense.id);
+    closeSheet();
+    showToast(`${expense.name} eliminado`);
+  };
 
   const saveSnapshot = (name: string) => {
     const newSnap: Snapshot = { id: generateId(), name, date: new Date().toISOString(), state: JSON.parse(JSON.stringify(state)) };
     setSnapshots(prev => [newSnap, ...(prev || [])].slice(0, 50));
   };
-  
+
   const importSnapshot = (snap: Snapshot) => {
     const restored = normalizeState(snap.state, currentSplit());
-    if (!restored) return alert("El punto de restauración está dañado y no se puede aplicar.");
+    if (!restored) { notify('No se puede restaurar', 'El punto de restauración está dañado.'); return; }
     replaceState(restored.state);
+    showToast('Datos restaurados');
   };
-  
-  const deleteSnapshot = (id: string) => setSnapshots(prev => (prev || []).filter(s => s.id !== id));
 
-  const handleImportFile = async (file: File) => {
+  const importFile = async (file: File) => {
     try {
-      const next = confirmBackup(await readBackupFile(file), "¿Migrar y sobrescribir los datos actuales con el respaldo?");
-      if (next) replaceState(next);
-    } catch (err: any) { alert("Fallo crítico en la lectura: " + err.message); }
+      const next = await confirmBackup(await readBackupFile(file), '¿Restaurar este respaldo?', 'Reemplaza todos tus datos actuales por los del archivo.', 'Restaurar');
+      if (!next) return;
+      replaceState(next);
+      showToast('Datos restaurados');
+    } catch (err: any) { notify('No se pudo leer el archivo', err.message); }
   };
+
+  const signOut = onSignOut && (async () => {
+    // Con cambios sin subir, onSignOut muestra su propio aviso
+    if (sync?.pendingWrites || await confirmDialog({
+      title: '¿Cerrar sesión?',
+      message: 'Tus datos siguen en tu cuenta; los verás al volver a entrar.',
+      confirmLabel: 'Cerrar sesión',
+    })) onSignOut(!!useStore.getState().sync?.pendingWrites);
+  });
 
   return (
-    <div className="min-h-screen pb-10 bg-gray-50">
-      <div className="max-w-md mx-auto px-4 py-6">
-        
-        {/* NIVEL 1: ALTA PRIORIDAD OPERATIVA (Decisiones Inmediatas) */}
-        <PredictiveDashboard state={state} onPay={payFixedExpenseNow} />
+    <>
+      <main className="max-w-md mx-auto px-4 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-[calc(9.5rem+env(safe-area-inset-bottom))]">
+        {tab !== 'mas' && sync?.error && (
+          <p role="alert" className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-800">{sync.error}</p>
+        )}
+        {tab === 'inicio' && <HomePage state={state} sync={sync} onPay={pay} onShowMovements={() => goTo('movimientos')} />}
+        {tab === 'pagos' && (
+          <PaymentsPage
+            expenses={fixedExpenses}
+            history={history}
+            onPay={pay}
+            onUnpay={unpay}
+            onEdit={expense => setSheet({ kind: 'pago', expense })}
+            onNew={() => setSheet({ kind: 'pago' })}
+          />
+        )}
+        {tab === 'movimientos' && <MovementsPage history={history} onUndo={undoLast} />}
+        {tab === 'mas' && (
+          <MorePage
+            state={state}
+            splitConfig={splitConfig}
+            snapshots={snapshots || []}
+            sync={sync}
+            onEditSplit={() => setSheet({ kind: 'reparto' })}
+            onSaveSnapshot={saveSnapshot}
+            onImportSnapshot={importSnapshot}
+            onDeleteSnapshot={id => setSnapshots(prev => (prev || []).filter(s => s.id !== id))}
+            onImportFile={importFile}
+            onReset={() => { store.resetState(); showToast('Todo quedó en cero'); }}
+            onSignOut={signOut}
+          />
+        )}
+      </main>
 
-        <div className="mb-8">
-            <TransactionForm 
-                onAdd={addTransaction}
-                history={history} 
-            />
-        </div>
+      <BottomNav tab={tab} onChange={goTo} onAdd={() => setSheet({ kind: 'registrar' })} />
 
-        {/* NIVEL 2: PATRIMONIO Y DISTRIBUCIÓN (Auditoría Secundaria) */}
-        <div className="mb-6 flex flex-row items-center gap-5 sm:gap-6 bg-white p-5 rounded-3xl shadow-sm border border-gray-100">
-            <PortfolioChart ahorro={ahorro} personales={personales} negocio={negocio} />
-            <div className="flex flex-col flex-1">
-                <span className="text-[10px] sm:text-xs font-bold text-gray-400 uppercase tracking-widest mb-1">Patrimonio Total</span>
-                <div className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight break-all leading-none">
-                    ${total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </div>
-            </div>
-        </div>
-
-        {/* NIVEL 3: ANÁLISIS TÁCTICO (Control de Fugas y Rendimiento) */}
-        <div className="mt-6 mb-8">
-           <MonthlyStats history={history} />
-        </div>
-
-        <div className="mt-8">
-            <HistoryList history={history} onUndo={undoLastTransaction} />
-        </div>
-
-        <div className="mt-8">
-            <DataManagement 
-                state={state} 
-                snapshots={snapshots || []}
-                onSaveSnapshot={saveSnapshot}
-                onImportSnapshot={importSnapshot}
-                onDeleteSnapshot={deleteSnapshot}
-                onImportFile={handleImportFile}
-                onReset={resetState}
-                sync={sync}
-                onSignOut={onSignOut && (() => onSignOut(!!sync?.pendingWrites))}
-            />
-        </div>
-        
-        <footer className="flex flex-col items-center text-xs text-gray-400 pb-4 mt-8 space-y-3">
-             <button onClick={() => setIsSettingsOpen(true)} className="p-2 text-gray-400 hover:text-gray-900 transition-colors bg-white rounded-full shadow-sm hover:shadow" title="Configurar porcentajes de split">
-                 <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                    <path fillRule="evenodd" d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0a1.532 1.532 0 01-2.286.948c-1.372-.836-2.942.734-2.106 2.106.54.886.061 2.042-.947 2.287-1.561.379-1.561 2.6 0 2.978a1.532 1.532 0 01.947 2.287c-.836 1.372.734 2.942 2.106 2.106a1.532 1.532 0 012.287.947c.379 1.561 2.6 1.561 2.978 0a1.533 1.533 0 012.287-.947c1.372.836 2.942-.734 2.106-2.106a1.533 1.533 0 01.947-2.287c1.561-.379 1.561-2.6 0-2.978a1.532 1.532 0 01-.947-2.287c.836-1.372-.734-2.942-2.106-2.106a1.532 1.532 0 01-2.287-.947zM10 13a3 3 0 100-6 3 3 0 000 6z" clipRule="evenodd" />
-                 </svg>
-             </button>
-             <SyncLabel />
-        </footer>
-
-      </div>
-      <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
-    </div>
+      {sheet?.kind === 'registrar' && (
+        <Sheet title="Registrar" onClose={closeSheet}>
+          <TransactionForm onAdd={addTransaction} history={history} balances={state} splitConfig={splitConfig} />
+        </Sheet>
+      )}
+      {sheet?.kind === 'pago' && (
+        <Sheet title={sheet.expense ? 'Editar pago' : 'Programar pago'} onClose={closeSheet}>
+          <PaymentForm
+            expense={sheet.expense}
+            onSave={values => savePayment(values, sheet.expense)}
+            onDelete={sheet.expense && (() => deletePayment(sheet.expense!))}
+          />
+        </Sheet>
+      )}
+      {sheet?.kind === 'reparto' && (
+        <Sheet title="Reparto de ingresos" onClose={closeSheet}>
+          <SplitForm value={splitConfig} onSave={config => { store.updateSplitConfig(config); closeSheet(); showToast('Reparto guardado'); }} />
+        </Sheet>
+      )}
+    </>
   );
-}
-
-// Dónde están guardados los datos y si ya se sincronizaron
-function SyncLabel() {
-  const sync = useStore(s => s.sync);
-  if (!sync) return null;
-  if (sync.mode === 'local') return <p>Datos guardados solo en este dispositivo.</p>;
-  if (sync.error) return <p className="text-red-500 font-bold text-center">{sync.error}</p>;
-  if (sync.pendingWrites) return <p className="text-amber-600 font-bold">Cambios pendientes de subir (se enviarán al reconectar).</p>;
-  if (sync.fromCache) return <p>Sin conexión: mostrando la copia de este dispositivo.</p>;
-  return <p className="text-emerald-600 font-bold">✓ Sincronizado con tu cuenta</p>;
 }
