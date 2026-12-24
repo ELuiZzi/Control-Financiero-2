@@ -9,6 +9,7 @@ PWA de control financiero personal y de negocio. Sin configuración, todo se gua
 - Traspasos entre cuentas, que no cuentan como ingreso ni gasto.
 - Gastos fijos (quincenales, mensuales, bimestrales, trimestrales, semestrales o anuales), que se cobran solos, incluidos los atrasados, y gastos flotantes, que se pagan a mano.
 - Resumen mensual, auditoría por etiquetas e historial con búsqueda, edición y opción de deshacer.
+- Etiquetas propias, con sugerencias de las más usadas.
 - Comparación del gasto con el mes anterior y gráfica de ingresos y gastos de seis meses.
 - Modo oscuro según la configuración del dispositivo.
 - Respaldos en archivo JSON y puntos de restauración dentro del navegador.
