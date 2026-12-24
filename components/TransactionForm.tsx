@@ -3,7 +3,8 @@ import { Balances, SplitConfig, TargetType, Transaction } from '../types';
 import { Account, expenseAccount, isSplitTarget, movementDelta, MovementFields, roundMoney } from '../finance';
 import { ACCOUNTS, ACCOUNT_ORDER, dayValue, money, movementDate, parseAmount, time } from '../format';
 import { chargePrefix } from './MovementRow';
-import { AccountDot, closeKeyboardOnCents, Segmented } from './ui';
+import { addTags, cleanTags, TagPicker, usedTags } from './TagPicker';
+import { AccountDot, closeKeyboardOnCents, Segmented, useNoHistory } from './ui';
 
 export type MovementValues = MovementFields & { description: string; tags: string[]; date: string };
 
@@ -23,15 +24,13 @@ const SPLITS = [
 
 const DEFAULT_NOTE = 'Movimiento Operativo';
 
-// Palabras que no sirven como etiqueta sugerida
-const STOP_WORDS = new Set(['con', 'del', 'los', 'las', 'por', 'que', 'una', 'para', 'mas', 'movimiento', 'operativo', 'compra', 'pago', 'el', 'la', 'de', 'un', 'fijo', 'flotante', 'ejecutado', 'adelantado', 'atrasado', 'gasto_fijo']);
-
 const initialNote = (tx: Transaction | undefined, prefix: string) => {
   const note = tx?.description?.slice(prefix.length) ?? '';
   return note === DEFAULT_NOTE ? '' : note;
 };
 
 export const TransactionForm: React.FC<TransactionFormProps> = ({ tx, onSave, onDelete, history, balances, splitConfig }) => {
+  const noHistory = useNoHistory();
   const prefix = tx ? chargePrefix(tx) : ''; // cargo de un pago programado: siempre es un gasto
   const [amount, setAmount] = useState(tx ? String(tx.value) : '');
   const [type, setType] = useState<Transaction['type']>(tx?.type ?? 'ingreso');
@@ -39,31 +38,13 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({ tx, onSave, on
   const [transfer, setTransfer] = useState<{ from: Account; to: Account }>(
     tx?.type === 'traspaso' ? { from: tx.source!, to: expenseAccount(tx.target) } : { from: 'negocio', to: 'personales' });
   const [description, setDescription] = useState(initialNote(tx, prefix));
-  const [selectedTags, setSelectedTags] = useState<string[]>(tx?.tags ?? []);
+  const [selectedTags, setSelectedTags] = useState<string[]>(cleanTags(tx?.tags));
+  const [tagDraft, setTagDraft] = useState('');
   const [day, setDay] = useState(dayValue(tx ? new Date(tx.date) : new Date()));
   const [error, setError] = useState<string | null>(null);
   const [dateError, setDateError] = useState<string | null>(null);
 
-  // Etiquetas sugeridas: las que ya tiene y las más usadas en movimientos del mismo tipo y cuenta
-  const quickTags = useMemo(() => {
-    const freq = new Map<string, number>();
-    const count = (word: string) => freq.set(word, (freq.get(word) || 0) + 1);
-
-    history.forEach(t => {
-      if (t.type !== type || t.target !== target) return;
-      t.tags?.filter(tag => !STOP_WORDS.has(tag)).forEach(count);
-      t.description?.toLowerCase().replace(/[^a-z0-9áéíóúñ]+/g, ' ').split(' ')
-        .filter(word => word.length >= 3 && !STOP_WORDS.has(word))
-        .forEach(count);
-    });
-
-    const learned = [...freq.entries()].sort((a, b) => b[1] - a[1]).map(([word]) => word);
-    const defaults = type === 'ingreso' ? ['venta', 'reparacion', 'servicio'] :
-                     target === 'negocio' ? ['refacciones', 'licencias', 'ads', 'herramientas'] :
-                     target === 'personales' ? ['dieta', 'suscripciones', 'transporte', 'mascotas'] :
-                     ['gym', 'emergencia'];
-    return Array.from(new Set([...(tx?.tags ?? []), ...[...new Set([...learned, ...defaults])].slice(0, 6)]));
-  }, [type, target, history, tx]);
+  const known = useMemo(() => usedTags(history, type === 'ingreso' ? 'ingreso' : 'gasto', expenseAccount(target)), [history, type, target]);
 
   const now = new Date();
   const today = dayValue(now);
@@ -89,11 +70,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({ tx, onSave, on
     setType(next);
     setTarget(next === 'ingreso' ? 'auto_producto' : 'personales');
     if (!tx) setSelectedTags([]);
-  };
-
-  const changeTarget = (next: TargetType) => {
-    setTarget(next);
-    if (!tx) setSelectedTags([]);
+    setTagDraft('');
   };
 
   // Elegir la misma cuenta en ambos lados las intercambia
@@ -102,9 +79,6 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({ tx, onSave, on
       const other = side === 'from' ? 'to' : 'from';
       return { ...prev, [side]: next, ...(prev[other] === next && { [other]: prev[side] }) };
     });
-
-  const toggleTag = (tag: string) =>
-    setSelectedTags(prev => prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -115,8 +89,9 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({ tx, onSave, on
     if (!day || day < '2000-01-01') { setDateError('Elige una fecha.'); return; }
     if (day > today) { setDateError('La fecha no puede ser después de hoy.'); return; }
     const isTransfer = type === 'traspaso';
-    const note = description.trim() || (isTransfer ? '' : selectedTags.join(', ') || DEFAULT_NOTE);
-    onSave({ ...fields, description: prefix + note, tags: isTransfer ? [] : selectedTags, date: movementDate(day, tx?.date) });
+    const tags = isTransfer ? [] : addTags(selectedTags, tagDraft, known);
+    const note = description.trim() || (isTransfer ? '' : tags.join(', ') || DEFAULT_NOTE);
+    onSave({ ...fields, description: prefix + note, tags, date: movementDate(day, tx?.date) });
   };
 
   const optionClass = (selected: boolean, selectedClass: string) =>
@@ -183,14 +158,14 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({ tx, onSave, on
             {type === 'ingreso' && (
               <div className="grid grid-cols-2 gap-2 mb-2">
                 {SPLITS.map(s => (
-                  <button key={s.target} type="button" aria-pressed={target === s.target} onClick={() => changeTarget(s.target)} className={optionClass(target === s.target, 'border-ink bg-gray-50 text-gray-900')}>
+                  <button key={s.target} type="button" aria-pressed={target === s.target} onClick={() => setTarget(s.target)} className={optionClass(target === s.target, 'border-ink bg-gray-50 text-gray-900')}>
                     <span className="block text-[15px] font-semibold">{s.label}</span>
                     <span className="block text-xs text-gray-600 mt-0.5">Entre las tres cuentas</span>
                   </button>
                 ))}
               </div>
             )}
-            {accountButtons(target, changeTarget)}
+            {accountButtons(target, setTarget)}
             {isSplit && (
               <dl className="mt-3 rounded-xl bg-gray-50 px-3 py-2 text-sm">
                 {ACCOUNT_ORDER.map(a => {
@@ -247,31 +222,14 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({ tx, onSave, on
 
       <div>
         <label htmlFor="tx-note" className="label">Nota <span className="font-normal text-gray-500">(opcional)</span></label>
-        <input id="tx-note" type="text" value={description} onChange={e => setDescription(e.target.value)} placeholder="Ej. Mantenimiento" className="field" />
+        <input id="tx-note" type="text" {...noHistory} value={description} onChange={e => setDescription(e.target.value)} placeholder="Ej. Mantenimiento" className="field" />
       </div>
 
-      {type !== 'traspaso' && (
-        <fieldset>
-          <legend className="label">Etiquetas <span className="font-normal text-gray-500">(opcional)</span></legend>
-          <div className="flex flex-wrap gap-2">
-            {quickTags.map(tag => (
-              <button
-                key={tag}
-                type="button"
-                aria-pressed={selectedTags.includes(tag)}
-                onClick={() => toggleTag(tag)}
-                className={`min-h-[40px] px-3 rounded-full text-sm font-medium border transition-colors ${selectedTags.includes(tag) ? 'bg-ink text-on-ink border-ink' : 'bg-surface text-gray-700 border-gray-300'}`}
-              >
-                {tag.replace(/_/g, ' ')}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-      )}
+      {type !== 'traspaso' && <TagPicker key={type} known={known} selected={selectedTags} onChange={setSelectedTags} draft={tagDraft} onDraft={setTagDraft} />}
 
       {onDelete && <button type="button" onClick={onDelete} className="btn-quiet-danger w-full">Eliminar movimiento</button>}
 
-      <div className="sticky bottom-0 -mx-4 px-4 py-3 bg-surface border-t border-gray-100">
+      <div className="sticky bottom-0 -mx-4 px-4 py-3 short:py-2 bg-surface border-t border-gray-100">
         <button type="submit" disabled={!amount} className="btn-primary w-full">
           {tx ? 'Guardar cambios' : type === 'traspaso' ? 'Pasar dinero' : type === 'ingreso' ? 'Registrar ingreso' : 'Registrar gasto'}
         </button>

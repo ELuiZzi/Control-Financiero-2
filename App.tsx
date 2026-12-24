@@ -433,6 +433,7 @@ function MainApp({ onSignOut }: { onSignOut?: (pendingWrites: boolean) => void }
       {sheet?.kind === 'pago' && (
         <Sheet title={sheet.expense ? 'Editar pago' : 'Programar pago'} onClose={closeSheet}>
           <PaymentForm
+            history={history}
             expense={sheet.expense}
             onSave={values => savePayment(values, sheet.expense)}
             onDelete={sheet.expense && (() => deletePayment(sheet.expense!))}

@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
-import { FixedExpense, Frequency, TargetType } from '../types';
+import React, { useMemo, useState } from 'react';
+import { FixedExpense, Frequency, TargetType, Transaction } from '../types';
 import { expenseAccount, FREQUENCY_MONTHS, frequencyOf, lastPaidOnSave, nextOccurrence, Schedule } from '../finance';
 import { FixedExpenseFields } from '../store';
 import { ACCOUNTS, ACCOUNT_ORDER, daysBetween, longDate, MONTHS, parseAmount } from '../format';
-import { AccountDot, closeKeyboardOnCents, Segmented } from './ui';
+import { addTags, cleanTags, TagPicker, usedTags } from './TagPicker';
+import { AccountDot, closeKeyboardOnCents, Segmented, useNoHistory } from './ui';
 
 const FREQUENCIES: { value: Frequency; label: string }[] = [
   { value: 'quincenal', label: 'Cada quincena' },
@@ -25,12 +26,14 @@ const monthsFrom = (start: number, every: number) => {
 const NONE = -1; // sin elegir
 
 interface PaymentFormProps {
+  history: Transaction[]; // para sugerir etiquetas
   expense?: FixedExpense; // sin él, se programa uno nuevo
   onSave: (values: FixedExpenseFields) => void;
   onDelete?: () => void;
 }
 
-export const PaymentForm: React.FC<PaymentFormProps> = ({ expense, onSave, onDelete }) => {
+export const PaymentForm: React.FC<PaymentFormProps> = ({ history, expense, onSave, onDelete }) => {
+  const noHistory = useNoHistory();
   const now = new Date();
   const [kind, setKind] = useState<'fijo' | 'flotante'>(expense?.isFloating ? 'flotante' : 'fijo');
   const [name, setName] = useState(expense?.name ?? '');
@@ -40,7 +43,9 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({ expense, onSave, onDel
   const [day2, setDay2] = useState(expense?.day2 ?? NONE);
   const [startMonth, setStartMonth] = useState(expense?.startMonth ?? NONE);
   const [target, setTarget] = useState<TargetType>(expense ? expenseAccount(expense.target) : 'personales');
-  const [tags, setTags] = useState(expense?.tags?.join(', ') ?? '');
+  const [tags, setTags] = useState(cleanTags(expense?.tags));
+  const [tagDraft, setTagDraft] = useState('');
+  const known = useMemo(() => usedTags(history, 'gasto', expenseAccount(target)), [history, target]);
   const [error, setError] = useState<string | null>(null);
 
   const isFloating = kind === 'flotante';
@@ -86,7 +91,7 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({ expense, onSave, onDel
       value,
       ...(isFloating ? { day: 1 } : schedule!), // un flotante no usa el día
       target,
-      tags: tags.split(',').map(t => t.trim().toLowerCase()).filter(Boolean),
+      tags: addTags(tags, tagDraft, known),
       isFloating,
     });
   };
@@ -117,7 +122,7 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({ expense, onSave, onDel
 
       <div>
         <label htmlFor="pay-name" className="label">Nombre</label>
-        <input id="pay-name" type="text" value={name} onChange={e => { setName(e.target.value); setError(null); }} placeholder={isFloating ? 'Ej. Silla de oficina' : 'Ej. Internet Lumtech'} className="field" />
+        <input id="pay-name" type="text" {...noHistory} value={name} onChange={e => { setName(e.target.value); setError(null); }} placeholder={isFloating ? 'Ej. Silla de oficina' : 'Ej. Internet Lumtech'} className="field" />
       </div>
 
       <div>
@@ -169,10 +174,7 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({ expense, onSave, onDel
         </div>
       </fieldset>
 
-      <div>
-        <label htmlFor="pay-tags" className="label">Etiquetas <span className="font-normal text-gray-500">(opcional, separadas por coma)</span></label>
-        <input id="pay-tags" type="text" autoCapitalize="none" value={tags} onChange={e => setTags(e.target.value)} placeholder="renta, local" className="field" />
-      </div>
+      <TagPicker known={known} selected={tags} onChange={setTags} draft={tagDraft} onDraft={setTagDraft} />
 
       {error && <p role="alert" className="text-sm font-medium text-negative">{error}</p>}
 
