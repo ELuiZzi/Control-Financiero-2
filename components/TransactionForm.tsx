@@ -3,7 +3,7 @@ import { Balances, SplitConfig, TargetType, Transaction } from '../types';
 import { Account, expenseAccount, isSplitTarget, movementDelta, MovementFields, roundMoney } from '../finance';
 import { ACCOUNTS, ACCOUNT_ORDER, dayValue, money, movementDate, parseAmount, time } from '../format';
 import { chargePrefix } from './MovementRow';
-import { AccountDot, closeKeyboardOnCents, Segmented } from './ui';
+import { AccountDot, closeKeyboardOnCents, Segmented, useNoHistory } from './ui';
 
 export type MovementValues = MovementFields & { description: string; tags: string[]; date: string };
 
@@ -32,6 +32,7 @@ const initialNote = (tx: Transaction | undefined, prefix: string) => {
 };
 
 export const TransactionForm: React.FC<TransactionFormProps> = ({ tx, onSave, onDelete, history, balances, splitConfig }) => {
+  const noHistory = useNoHistory();
   const prefix = tx ? chargePrefix(tx) : ''; // cargo de un pago programado: siempre es un gasto
   const [amount, setAmount] = useState(tx ? String(tx.value) : '');
   const [type, setType] = useState<Transaction['type']>(tx?.type ?? 'ingreso');
@@ -247,7 +248,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({ tx, onSave, on
 
       <div>
         <label htmlFor="tx-note" className="label">Nota <span className="font-normal text-gray-500">(opcional)</span></label>
-        <input id="tx-note" type="text" value={description} onChange={e => setDescription(e.target.value)} placeholder="Ej. Mantenimiento" className="field" />
+        <input id="tx-note" type="text" {...noHistory} value={description} onChange={e => setDescription(e.target.value)} placeholder="Ej. Mantenimiento" className="field" />
       </div>
 
       {type !== 'traspaso' && (
@@ -271,7 +272,7 @@ export const TransactionForm: React.FC<TransactionFormProps> = ({ tx, onSave, on
 
       {onDelete && <button type="button" onClick={onDelete} className="btn-quiet-danger w-full">Eliminar movimiento</button>}
 
-      <div className="sticky bottom-0 -mx-4 px-4 py-3 bg-surface border-t border-gray-100">
+      <div className="sticky bottom-0 -mx-4 px-4 py-3 short:py-2 bg-surface border-t border-gray-100">
         <button type="submit" disabled={!amount} className="btn-primary w-full">
           {tx ? 'Guardar cambios' : type === 'traspaso' ? 'Pasar dinero' : type === 'ingreso' ? 'Registrar ingreso' : 'Registrar gasto'}
         </button>

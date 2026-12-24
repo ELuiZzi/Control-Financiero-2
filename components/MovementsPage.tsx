@@ -114,7 +114,7 @@ export const MovementsPage: React.FC<{ history: Transaction[]; onUndo: () => voi
       </PageHeader>
 
       <label htmlFor="mov-search" className="sr-only">Buscar movimientos</label>
-      <input id="mov-search" type="search" value={query} onChange={e => { setQuery(e.target.value); setVisible(PAGE); }} placeholder="Buscar en todo el historial" className="field mb-4" />
+      <input id="mov-search" type="search" autoComplete="off" value={query} onChange={e => { setQuery(e.target.value); setVisible(PAGE); }} placeholder="Buscar en todo el historial" className="field mb-4" />
 
       {!searching && (
         <section className="card p-4 mb-6">

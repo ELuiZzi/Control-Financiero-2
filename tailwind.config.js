@@ -3,6 +3,8 @@ export default {
   content: ['./index.html', './App.tsx', './format.ts', './components/**/*.tsx'],
   theme: {
     extend: {
+      // Poca altura: el teclado del celular está abierto
+      screens: { short: { raw: '(max-height: 560px)' } },
       // Los valores de cada modo (claro y oscuro) están en index.css
       colors: {
         'page': 'rgb(var(--page) / <alpha-value>)',

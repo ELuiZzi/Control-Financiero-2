@@ -29,7 +29,7 @@ export const SplitForm: React.FC<{ value: SplitConfig; onSave: (config: SplitCon
                   <AccountDot account={a} />
                   <span className="flex-1">{ACCOUNTS[a].label}</span>
                   <input
-                    type="number" inputMode="numeric" min="0" max="100"
+                    type="number" inputMode="numeric" autoComplete="off" min="0" max="100"
                     value={config[key][a]}
                     onFocus={e => e.target.select()}
                     onChange={e => {

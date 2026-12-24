@@ -3,7 +3,7 @@ import { FixedExpense, Frequency, TargetType } from '../types';
 import { expenseAccount, FREQUENCY_MONTHS, frequencyOf, lastPaidOnSave, nextOccurrence, Schedule } from '../finance';
 import { FixedExpenseFields } from '../store';
 import { ACCOUNTS, ACCOUNT_ORDER, daysBetween, longDate, MONTHS, parseAmount } from '../format';
-import { AccountDot, closeKeyboardOnCents, Segmented } from './ui';
+import { AccountDot, closeKeyboardOnCents, Segmented, useNoHistory } from './ui';
 
 const FREQUENCIES: { value: Frequency; label: string }[] = [
   { value: 'quincenal', label: 'Cada quincena' },
@@ -31,6 +31,7 @@ interface PaymentFormProps {
 }
 
 export const PaymentForm: React.FC<PaymentFormProps> = ({ expense, onSave, onDelete }) => {
+  const noHistory = useNoHistory();
   const now = new Date();
   const [kind, setKind] = useState<'fijo' | 'flotante'>(expense?.isFloating ? 'flotante' : 'fijo');
   const [name, setName] = useState(expense?.name ?? '');
@@ -117,7 +118,7 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({ expense, onSave, onDel
 
       <div>
         <label htmlFor="pay-name" className="label">Nombre</label>
-        <input id="pay-name" type="text" value={name} onChange={e => { setName(e.target.value); setError(null); }} placeholder={isFloating ? 'Ej. Silla de oficina' : 'Ej. Internet Lumtech'} className="field" />
+        <input id="pay-name" type="text" {...noHistory} value={name} onChange={e => { setName(e.target.value); setError(null); }} placeholder={isFloating ? 'Ej. Silla de oficina' : 'Ej. Internet Lumtech'} className="field" />
       </div>
 
       <div>
@@ -171,7 +172,7 @@ export const PaymentForm: React.FC<PaymentFormProps> = ({ expense, onSave, onDel
 
       <div>
         <label htmlFor="pay-tags" className="label">Etiquetas <span className="font-normal text-gray-500">(opcional, separadas por coma)</span></label>
-        <input id="pay-tags" type="text" autoCapitalize="none" value={tags} onChange={e => setTags(e.target.value)} placeholder="renta, local" className="field" />
+        <input id="pay-tags" type="text" {...noHistory} name={`${noHistory.name}-etiquetas`} autoCapitalize="none" value={tags} onChange={e => setTags(e.target.value)} placeholder="renta, local" className="field" />
       </div>
 
       {error && <p role="alert" className="text-sm font-medium text-negative">{error}</p>}

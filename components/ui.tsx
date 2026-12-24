@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { Account } from '../finance';
 import { ACCOUNTS } from '../format';
 import { IconClose } from './Icons';
@@ -12,7 +12,16 @@ export const Sheet: React.FC<{ title: string; onClose: () => void; children: Rea
     const dialog = ref.current!;
     dialog.showModal();
     dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus();
-    return () => dialog.close();
+    // Al abrirse el teclado queda menos pantalla: el campo que se está escribiendo se mantiene a la vista
+    const keepVisible = () => {
+      const field = document.activeElement;
+      if (field?.matches('input') && dialog.contains(field)) field.scrollIntoView({ block: 'center' });
+    };
+    window.addEventListener('resize', keepVisible);
+    return () => {
+      window.removeEventListener('resize', keepVisible);
+      dialog.close();
+    };
   }, []);
 
   return (
@@ -22,10 +31,10 @@ export const Sheet: React.FC<{ title: string; onClose: () => void; children: Rea
       onCancel={e => { e.preventDefault(); onClose(); }}
       onClose={() => { if (ref.current && !ref.current.open) onClose(); }}
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}
-      className="sheet fixed inset-x-0 bottom-0 top-auto m-0 mx-auto w-full max-w-md max-h-[94dvh] overflow-y-auto overscroll-contain rounded-t-3xl p-0 bg-surface text-gray-900"
+      className="sheet fixed inset-x-0 bottom-0 top-auto m-0 mx-auto w-full max-w-md max-h-[94dvh] overflow-y-auto overscroll-contain scroll-pt-16 scroll-pb-24 rounded-t-3xl p-0 bg-surface text-gray-900"
     >
       <div className="px-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-        <div className="sticky top-0 z-10 -mx-4 pl-4 pr-2 py-2 bg-surface flex items-center justify-between border-b border-gray-100">
+        <div className="sticky top-0 z-10 -mx-4 pl-4 pr-2 py-2 short:py-0 bg-surface flex items-center justify-between border-b border-gray-100">
           <h2 id={titleId} className="text-lg font-bold">{title}</h2>
           <button type="button" onClick={onClose} aria-label="Cerrar" className="w-11 h-11 grid place-items-center rounded-full text-gray-500 hover:bg-gray-100">
             <IconClose className="w-5 h-5" />
@@ -36,6 +45,10 @@ export const Sheet: React.FC<{ title: string; onClose: () => void; children: Rea
     </dialog>
   );
 };
+
+// Evita que el navegador ofrezca lo escrito antes en una lista que tapa la pantalla. Algunos
+// ignoran autocomplete="off", así que el campo también cambia de nombre cada vez que se abre.
+export const useNoHistory = () => useState(() => ({ autoComplete: 'off', name: `campo-${Date.now()}` }))[0];
 
 const HAS_CENTS = /\.\d{2}$/;
 

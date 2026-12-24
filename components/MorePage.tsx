@@ -138,7 +138,7 @@ export const MorePage: React.FC<MorePageProps> = ({
             }}
           >
             <label htmlFor="snap-name" className="sr-only">Nombre del punto</label>
-            <input id="snap-name" type="text" value={snapName} onChange={e => setSnapName(e.target.value)} placeholder="Ej. Antes de vacaciones" className="field flex-1 min-w-0" />
+            <input id="snap-name" type="text" autoComplete="off" value={snapName} onChange={e => setSnapName(e.target.value)} placeholder="Ej. Antes de vacaciones" className="field flex-1 min-w-0" />
             <button type="submit" disabled={!snapName.trim()} className="btn-primary">Guardar</button>
           </form>
           {snapshots.length > 0 && (
